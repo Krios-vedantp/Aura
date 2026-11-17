@@ -456,7 +456,7 @@ export function AuraApp({
       {/* Main Container */}
       <div className={cn("transition-all duration-300", isSidebarOpen ? "lg:pl-64" : "lg:pl-20")}>
         {/* Top Header */}
-        <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/85 px-5 backdrop-blur sm:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/95 px-4 backdrop-blur-md sm:px-8">
           <div className="lg:hidden">
             <Brand />
           </div>
@@ -597,7 +597,7 @@ export function AuraApp({
 
               {/* Notification Dropdown Panel */}
               {showNotifDropdown && (
-                <div className="absolute right-0 top-12 z-40 w-80 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl sm:w-96">
+                <div className="fixed inset-x-3 top-16 z-50 max-h-[80vh] overflow-hidden rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:max-h-none sm:w-96">
                     <div className="mb-3 flex items-center justify-between border-b border-zinc-100 pb-2">
                       <div className="flex items-center gap-2">
                         <BellRing className="h-4 w-4 text-orange-600" />
@@ -1098,14 +1098,14 @@ function MemberHome({
       />
 
       {/* INNOVATIVE TOP-LOCATION AURA BALANCE SHOWCASE */}
-      <div className="relative mb-8 overflow-hidden rounded-3xl border border-amber-200/80 bg-gradient-to-br from-amber-500 via-orange-600 to-amber-700 p-6 text-white shadow-[0_20px_50px_rgba(234,88,12,0.28)] sm:p-9">
+      <div className="relative mb-6 sm:mb-8 overflow-hidden rounded-3xl border border-amber-200/80 bg-gradient-to-br from-amber-500 via-orange-600 to-amber-700 p-4 sm:p-7 lg:p-9 text-white shadow-[0_20px_50px_rgba(234,88,12,0.28)]">
         {/* Dynamic ambient glowing aura backgrounds */}
         <div className="pointer-events-none absolute -left-12 -top-12 h-64 w-64 rounded-full bg-amber-300/25 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 -right-16 h-72 w-72 rounded-full bg-orange-400/30 blur-3xl" />
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.18),transparent_65%)]" />
 
         {/* Top Header inside balance card: Batch & Live Status */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-5">
+        <div className="relative z-1 flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-4 sm:pb-5">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-white/20 text-sm font-black tracking-wider text-white shadow-inner backdrop-blur-md">
               {batch.initials}
@@ -1129,7 +1129,7 @@ function MemberHome({
         </div>
 
         {/* Main Balance Hero & Gamified Power Tier */}
-        <div className="relative z-10 mt-7 grid gap-8 lg:grid-cols-[1.2fr_.8fr] lg:items-center">
+        <div className="relative z-1 mt-5 sm:mt-7 grid gap-5 sm:gap-8 lg:grid-cols-[1.2fr_.8fr] lg:items-center">
           <div>
             <div className="flex items-center gap-2">
               <span className="inline-block text-xs font-extrabold uppercase tracking-[0.2em] text-amber-200">
@@ -1142,7 +1142,7 @@ function MemberHome({
 
             {/* Eye-catching glowing cumulative number display */}
             <div className="mt-3 flex items-baseline gap-3">
-              <span className="text-6xl font-black tracking-tight text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.25)] sm:text-7xl lg:text-8xl">
+              <span className="text-4xl sm:text-6xl lg:text-8xl font-black tracking-tight text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.25)]">
                 ✨ {displayCumulative.toLocaleString()}
               </span>
             </div>
@@ -1183,47 +1183,47 @@ function MemberHome({
           </div>
 
           {/* Gamified Tier Card with Circular Cosmic Badge */}
-          <div className="relative overflow-hidden rounded-2xl border border-white/25 bg-white/15 p-5 sm:p-6 shadow-inner backdrop-blur-lg">
+          <div className="relative overflow-hidden rounded-2xl border border-white/25 bg-white/15 p-4 sm:p-6 shadow-inner backdrop-blur-lg">
             {/* Ambient Cosmic Aura Glow in background */}
             <div className="pointer-events-none absolute -left-8 -top-8 h-48 w-48 rounded-full bg-amber-400/25 blur-2xl" />
 
-            <div className="relative z-10 flex items-start justify-between gap-4">
+            <div className="relative z-1 flex items-center sm:items-end justify-between gap-3 sm:gap-4">
               {/* Enlarged Badge covering the left corner + Label aligned at the bottom */}
-              <div className="flex items-end gap-4 sm:gap-5">
-                <div className="relative h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 flex-shrink-0 transition-transform duration-300 hover:scale-105">
+              <div className="flex items-center sm:items-end gap-3 sm:gap-5 min-w-0">
+                <div className="relative h-20 w-20 sm:h-36 sm:w-36 md:h-40 md:w-40 flex-shrink-0 transition-transform duration-300 hover:scale-105">
                   <img
                     src={currentTier.badgeUrl}
                     alt={currentTier.name}
                     className="h-full w-full object-contain drop-shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
                   />
                 </div>
-                <div className="pb-1 sm:pb-2">
-                  <p className="text-[11px] sm:text-xs font-extrabold tracking-wider text-amber-200 uppercase">
+                <div className="min-w-0 pb-0.5 sm:pb-2">
+                  <p className="text-[10px] sm:text-xs font-extrabold tracking-wider text-amber-200 uppercase truncate">
                     CURRENT TIER · LEVEL {currentTier.level}
                   </p>
-                  <p className="text-xl sm:text-2xl font-black text-white tracking-tight leading-tight">
+                  <p className="text-lg sm:text-2xl font-black text-white tracking-tight leading-tight truncate">
                     {currentTier.name}
                   </p>
                 </div>
               </div>
-              <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-extrabold text-white shadow-sm backdrop-blur-sm">
+              <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm backdrop-blur-sm">
                 {progressPercent}%
               </span>
             </div>
 
             {/* Glowing Progress Bar */}
-            <div className="mt-5">
-              <div className="flex justify-between text-xs font-medium text-amber-100">
+            <div className="mt-4 sm:mt-5">
+              <div className="flex justify-between text-[11px] sm:text-xs font-medium text-amber-100">
                 <span>{displayCumulative.toLocaleString()} Aura</span>
                 <span>{nextTier ? `${nextTier.min.toLocaleString()} Aura` : "Max Tier (200k+)"}</span>
               </div>
-              <div className="mt-2 h-3.5 w-full overflow-hidden rounded-full bg-black/20 p-0.5">
+              <div className="mt-1.5 sm:mt-2 h-3 sm:h-3.5 w-full overflow-hidden rounded-full bg-black/20 p-0.5">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-300 to-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-all duration-700"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
-              <p className="mt-2.5 text-xs text-amber-100/90 font-medium">
+              <p className="mt-2 text-[11px] sm:text-xs text-amber-100/90 font-medium">
                 {nextTier
                   ? `⚡ Only ${auraToNext.toLocaleString()} Aura needed to unlock Level ${nextTier.level} · ${nextTier.name}!`
                   : "🌟 Maximum Tier reached! You are a Universal Icon."}
@@ -1606,7 +1606,7 @@ function Tasks({
 
       {/* Filter Chips & Search Bar */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {filters.map((x) => {
             const count =
               x === "All tasks"
@@ -1663,7 +1663,82 @@ function Tasks({
 
       {/* ATTRACTIVE TABULAR TASKS DISPLAY */}
       <div className="overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-[0_8px_30px_rgba(234,88,12,0.06)]">
-        <div className="overflow-x-auto">
+        {/* Mobile Responsive Cards (md:hidden) */}
+        <div className="divide-y divide-zinc-100 md:hidden">
+          {filtered.length === 0 ? (
+            <div className="py-12 text-center px-4">
+              <Target className="mx-auto mb-3 h-10 w-10 text-orange-200" />
+              <p className="font-bold text-zinc-800">No tasks found</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                {taskSearch ? `No tasks matching "${taskSearch}".` : "No tasks found under this filter."}
+              </p>
+            </div>
+          ) : (
+            filtered.map((item, idx) => {
+              const statusLabel = STATUS_FILTER_MAP[item.assignmentStatus] || item.assignmentStatus;
+              const isCompleted = item.assignmentStatus === "COMPLETED";
+              const isInProgress = item.assignmentStatus === "IN_PROGRESS";
+              const isSubmitted = item.assignmentStatus === "SUBMITTED";
+              const isNeedsChanges = item.assignmentStatus === "NEEDS_CHANGES";
+
+              return (
+                <div
+                  key={(item.assignmentId || item.task.id) + idx}
+                  onClick={() =>
+                    open(
+                      admin
+                        ? item.task
+                        : (initialTasks || []).find((a: any) => a.id === item.assignmentId) || item.task
+                    )
+                  }
+                  className="p-4 transition hover:bg-orange-50/40 active:bg-orange-50/70 cursor-pointer"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100/70 text-orange-600 shadow-2xs">
+                      <Target className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <b className="block text-sm font-bold text-zinc-900 leading-snug">
+                        {item.task.title}
+                      </b>
+                      {item.task.description && (
+                        <p className="mt-1 line-clamp-2 text-xs text-zinc-500">
+                          {item.task.description}
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100/70">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-200/80 bg-gradient-to-r from-orange-50 to-amber-50 px-2.5 py-0.5 text-[11px] font-black text-orange-700 shadow-2xs">
+                          <span>✨</span>
+                          <span>+{item.task.baseAura} Aura</span>
+                        </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold",
+                            isCompleted && "bg-emerald-100 text-emerald-800",
+                            isInProgress && "bg-amber-100 text-amber-800",
+                            isSubmitted && "bg-purple-100 text-purple-800",
+                            isNeedsChanges && "bg-rose-100 text-rose-800",
+                            !isCompleted && !isInProgress && !isSubmitted && !isNeedsChanges && "bg-zinc-100 text-zinc-700"
+                          )}
+                        >
+                          {isInProgress && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-ping" />}
+                          {isCompleted && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
+                          {isSubmitted && <Clock3 className="h-3 w-3 text-purple-600" />}
+                          {isNeedsChanges && <AlertCircle className="h-3 w-3 text-rose-600" />}
+                          {statusLabel}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-300 self-center" />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden on mobile, visible on md and up) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-orange-100/80 bg-gradient-to-r from-orange-50/70 via-amber-50/40 to-white text-[11px] sm:text-xs font-bold uppercase tracking-wider text-zinc-600">
@@ -2020,7 +2095,7 @@ function TaskModal({
                 </div>
                 {latestReview?.feedback ? (
                   <div className="mt-2.5 rounded-xl border border-amber-200 bg-white/90 p-3 text-sm font-medium text-amber-950 leading-relaxed shadow-sm">
-                    "{latestReview.feedback}"
+                    &ldquo;{latestReview.feedback}&rdquo;
                   </div>
                 ) : (
                   <p className="mt-2 text-xs text-amber-800">
@@ -2473,7 +2548,7 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
                   #2
                 </span>
               </div>
-              <b className="mt-2 block max-w-[110px] truncate text-xs sm:text-sm font-bold text-zinc-900">
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top[1]}>
                 {top[1] || "Silver Star"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
@@ -2511,7 +2586,7 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
                   #1
                 </span>
               </div>
-              <b className="mt-2 block max-w-[120px] truncate text-sm sm:text-base font-extrabold text-zinc-900">
+              <b className="mt-2 block w-full px-1 text-center text-sm sm:text-base font-extrabold text-zinc-900 leading-snug break-words" title={top[0]}>
                 {top[0] || "Gold Champion"}
               </b>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
@@ -2546,7 +2621,7 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
                   #3
                 </span>
               </div>
-              <b className="mt-2 block max-w-[110px] truncate text-xs sm:text-sm font-bold text-zinc-900">
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top[2]}>
                 {top[2] || "Bronze Victor"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
@@ -4204,7 +4279,7 @@ function SendKudosModal({
                   {selectedReaction.label}
                   {customNote.trim() && (
                     <span className="block text-[11px] text-zinc-600 font-normal italic mt-0.5">
-                      "{customNote.trim()}"
+                      &ldquo;{customNote.trim()}&rdquo;
                     </span>
                   )}
                 </p>

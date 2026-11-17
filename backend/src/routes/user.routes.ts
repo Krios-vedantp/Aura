@@ -72,7 +72,7 @@ userRouter.delete('/:id', requireRole('ADMIN', 'SUPERADMIN'), async (req: Reques
       session.roles || [],
       session.userId
     );
-    res.json({ success: true, ...result });
+    res.json({ message: 'Member deleted successfully', ...result });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });
