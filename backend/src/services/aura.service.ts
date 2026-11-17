@@ -103,4 +103,80 @@ export class AuraService {
       include: { user: { select: { name: true, email: true } } }
     });
   }
+
+  /**
+   * Calculates the monthly leaderboard across all active users based on their positive Aura earned
+   * within the given calendar month.
+   * Defaults to the current calendar month/year if not specified.
+   * Automatically resets and recalculates for every new month (e.g., Dec 1 starts fresh from 0).
+   * No minimum points threshold is enforced: highest points in that month takes Rank #1.
+   */
+  static async getLeaderboard(month?: number, year?: number) {
+    const now = new Date();
+    const targetYear = year !== undefined && !isNaN(year) ? Number(year) : now.getUTCFullYear();
+    
+    // month can be passed as 1-12 (e.g. 11 for Nov) or 0-11
+    let targetMonth: number;
+    if (month !== undefined && !isNaN(month)) {
+      targetMonth = Number(month) >= 1 && Number(month) <= 12 ? Number(month) - 1 : Number(month);
+    } else {
+      targetMonth = now.getUTCMonth();
+    }
+
+    const startOfMonth = new Date(Date.UTC(targetYear, targetMonth, 1, 0, 0, 0, 0));
+    const endOfMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 1, 0, 0, 0, 0));
+
+    const users = await prisma.user.findMany({
+      where: { status: 'ACTIVE' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+      },
+    });
+
+    const realUsers = users.filter(
+      (u) => !u.email.startsWith('INVALID') && !u.email.startsWith('NO-EMAIL')
+    );
+
+    // Sum positive transactions (earned points) strictly within this month's window
+    const aggregates = await prisma.auraTransaction.groupBy({
+      by: ['userId'],
+      where: {
+        amount: { gt: 0 },
+        createdAt: {
+          gte: startOfMonth,
+          lt: endOfMonth,
+        },
+      },
+      _sum: {
+        amount: true,
+      },
+    });
+
+    const pointsMap = new Map<string, number>();
+    for (const agg of aggregates) {
+      pointsMap.set(agg.userId, agg._sum.amount || 0);
+    }
+
+    const leaderboard = realUsers.map((u) => {
+      const points = pointsMap.get(u.id) || 0;
+      return {
+        id: u.id,
+        name: u.name || u.email.split('@')[0],
+        email: u.email,
+        avatarUrl: u.avatarUrl,
+        points,
+      };
+    });
+
+    leaderboard.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+
+    return leaderboard.map((item, index) => ({
+      ...item,
+      rank: index + 1,
+    }));
+  }
+
 }

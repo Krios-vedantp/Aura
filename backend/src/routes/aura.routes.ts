@@ -141,10 +141,12 @@ auraRouter.post('/redeem', requireAuth, async (req: Request, res: Response): Pro
  * GET /api/aura/leaderboard
  * Returns the leaderboard data. Requires auth.
  */
-auraRouter.get('/leaderboard', requireAuth, async (_req: Request, res: Response): Promise<void> => {
+auraRouter.get('/leaderboard', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const history = await AuraService.getHistory(undefined);
-    res.json({ success: true, data: history });
+    const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
+    const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+    const leaderboard = await AuraService.getLeaderboard(month, year);
+    res.json({ success: true, data: leaderboard });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });

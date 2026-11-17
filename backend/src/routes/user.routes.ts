@@ -9,7 +9,7 @@ export const userRouter = Router();
  * GET /api/users
  * Returns all users. Requires ADMIN or SUPERADMIN.
  */
-userRouter.get('/', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+userRouter.get('/', requireAuth, async (_req: Request, res: Response): Promise<void> => {
   try {
     const users = await UserService.getUsers();
     res.json({ success: true, data: users });

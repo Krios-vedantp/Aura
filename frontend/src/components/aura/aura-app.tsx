@@ -50,7 +50,7 @@ import { Wall } from "@/components/aura/Wall";
 import { RecoveryQueuePage } from "@/components/aura/recovery-queue";
 import { logoutAction } from "@/actions/auth.actions";
 import { createUserAction, deleteUserAction } from "@/actions/user.actions";
-import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction } from "@/actions/aura.actions";
+import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction, getLeaderboardAction } from "@/actions/aura.actions";
 import { createTaskAction, submitTaskAction, reviewTaskAction, deleteTaskAction, updateAssignmentStatusAction } from "@/actions/task.actions";
 import { createStoreItemAction, redeemStoreItemAction, fulfillRedemptionAction } from "@/actions/store.actions";
 import {
@@ -180,6 +180,8 @@ export function AuraApp({
   initialDeliveriesData = null,
   initialTab = "home",
   sessionRoles = [],
+  initialLeaderboard = [],
+  sessionEmail = "",
 }: {
   initialRole?: string;
   userName?: string;
@@ -198,6 +200,8 @@ export function AuraApp({
   initialDeliveriesData?: any;
   initialTab?: string;
   sessionRoles?: string[];
+  initialLeaderboard?: any[];
+  sessionEmail?: string;
 }) {
   if (initialUsers && initialUsers.length > 0) {
     members = initialUsers.map((u: any) => u.name || u.email);
@@ -278,6 +282,25 @@ export function AuraApp({
       console.error("Failed to refresh teams", e);
     }
   };
+
+  // Leaderboard State with dynamic monthly sync
+  const [leaderboard, setLeaderboard] = useState<any[]>(initialLeaderboard);
+
+  useEffect(() => {
+    if (initialLeaderboard && initialLeaderboard.length > 0) {
+      setLeaderboard(initialLeaderboard);
+    }
+  }, [initialLeaderboard]);
+
+  useEffect(() => {
+    if (page === "leaderboard") {
+      getLeaderboardAction().then((res) => {
+        if (res?.success && Array.isArray(res.data)) {
+          setLeaderboard(res.data);
+        }
+      });
+    }
+  }, [page]);
 
   // Notifications & Global Search state
   const [notifications, setNotifications] = useState<any[]>(initialNotifications);
@@ -759,7 +782,14 @@ export function AuraApp({
               }}
             />
           )}
-          {page === "leaderboard" && <Leaderboard users={initialUsers} />}
+          {page === "leaderboard" && (
+            <Leaderboard
+              users={initialUsers}
+              leaderboard={leaderboard}
+              currentUserEmail={sessionEmail}
+              currentUserName={userName}
+            />
+          )}
           {page === "wall" && (
             <Wall
               notify={notify}
@@ -2515,9 +2545,46 @@ function ChampionConfetti() {
   );
 }
 
-function Leaderboard({ users = [] }: { users?: any[] }) {
-  const top = members.slice(0, 3);
-  // top[0] is 1st Place, top[1] is 2nd Place, top[2] is 3rd Place
+function Leaderboard({
+  users = [],
+  leaderboard = [],
+  currentUserEmail = "",
+  currentUserName = "",
+}: {
+  users?: any[];
+  leaderboard?: any[];
+  currentUserEmail?: string;
+  currentUserName?: string;
+}) {
+  // Use real backend-calculated leaderboard data when available, falling back to users list with 0 points
+  const list: any[] =
+    leaderboard && leaderboard.length > 0
+      ? leaderboard
+      : (users && users.length > 0 ? users : members.map((m, idx) => ({ id: `m-${idx}`, name: m, email: "" }))).map(
+          (u: any, i: number) => ({
+            id: u.id || `u-${i}`,
+            name: u.name || u.email?.split("@")[0] || `Member ${i + 1}`,
+            email: u.email || "",
+            points: 0,
+            rank: i + 1,
+          })
+        );
+
+  const top1 = list[0] || null;
+  const top2 = list[1] || null;
+  const top3 = list[2] || null;
+
+  const points1 = top1 ? (typeof top1.points === "number" ? top1.points : 0) : 0;
+  const tier1 = getTierForAura(points1);
+  const initials1 = top1?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "G1";
+
+  const points2 = top2 ? (typeof top2.points === "number" ? top2.points : 0) : 0;
+  const tier2 = getTierForAura(points2);
+  const initials2 = top2?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "S2";
+
+  const points3 = top3 ? (typeof top3.points === "number" ? top3.points : 0) : 0;
+  const tier3 = getTierForAura(points3);
+  const initials3 = top3?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "B3";
 
   // Dynamically derive current calendar month
   const currentMonth = new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date());
@@ -2542,20 +2609,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <span className="text-2xl sm:text-3xl mb-1 drop-shadow-sm">🥈</span>
               <div className="relative">
                 <span className="grid h-14 w-14 sm:h-16 sm:w-16 place-items-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 text-base font-bold text-slate-800 shadow-md ring-4 ring-slate-300">
-                  {top[1]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "S2"}
+                  {initials2}
                 </span>
                 <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-slate-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                   #2
                 </span>
               </div>
-              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top[1]}>
-                {top[1] || "Silver Star"}
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top2?.name || "Silver Star"}>
+                {top2?.name || "Silver Star"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3 w-3 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier2.badgeUrl} alt={tier2.name} className="h-3 w-3 object-contain inline-block" />
+                {tier2.name}
               </span>
-              <p className="mt-1 text-xs sm:text-sm font-black text-slate-700">10,000 Aura</p>
+              <p className="mt-1 text-xs sm:text-sm font-black text-slate-700">{points2.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 2 Block */}
@@ -2580,20 +2647,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <div className="relative -mb-1 animate-bounce motion-reduce:animate-none text-3xl sm:text-4xl">👑</div>
               <div className="relative">
                 <span className="grid h-16 w-16 sm:h-20 sm:w-20 place-items-center rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-lg sm:text-xl font-black text-amber-950 shadow-xl ring-4 ring-amber-400 ring-offset-2 ring-offset-amber-50">
-                  {top[0]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "G1"}
+                  {initials1}
                 </span>
                 <span className="absolute -bottom-2 -right-1.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white shadow">
                   #1
                 </span>
               </div>
-              <b className="mt-2 block w-full px-1 text-center text-sm sm:text-base font-extrabold text-zinc-900 leading-snug break-words" title={top[0]}>
-                {top[0] || "Gold Champion"}
+              <b className="mt-2 block w-full px-1 text-center text-sm sm:text-base font-extrabold text-zinc-900 leading-snug break-words" title={top1?.name || "Gold Champion"}>
+                {top1?.name || "Gold Champion"}
               </b>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3.5 w-3.5 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier1.badgeUrl} alt={tier1.name} className="h-3.5 w-3.5 object-contain inline-block" />
+                {tier1.name}
               </span>
-              <p className="mt-1 text-sm sm:text-base font-black text-orange-600">12,000 Aura</p>
+              <p className="mt-1 text-sm sm:text-base font-black text-orange-600">{points1.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 1 Block (Tallest Podium Riser) */}
@@ -2615,20 +2682,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <span className="text-2xl sm:text-3xl mb-1 drop-shadow-sm">🥉</span>
               <div className="relative">
                 <span className="grid h-14 w-14 sm:h-16 sm:w-16 place-items-center rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 text-base font-bold text-amber-100 shadow-md ring-4 ring-amber-700/60">
-                  {top[2]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "B3"}
+                  {initials3}
                 </span>
                 <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-amber-800 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                   #3
                 </span>
               </div>
-              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top[2]}>
-                {top[2] || "Bronze Victor"}
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top3?.name || "Bronze Victor"}>
+                {top3?.name || "Bronze Victor"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3 w-3 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier3.badgeUrl} alt={tier3.name} className="h-3 w-3 object-contain inline-block" />
+                {tier3.name}
               </span>
-              <p className="mt-1 text-xs sm:text-sm font-black text-amber-800">8,000 Aura</p>
+              <p className="mt-1 text-xs sm:text-sm font-black text-amber-800">{points3.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 3 Block */}
@@ -2648,37 +2715,88 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
         <div className="mx-auto max-w-xl h-5 rounded-b-xl border-t-2 border-zinc-700 bg-gradient-to-r from-zinc-800 via-zinc-900 to-zinc-800 shadow-xl" />
       </div>
 
-      {/* Ranks 4 to 15 */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-zinc-100 bg-zinc-50/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-500">
-          All Participants & Standings
+      {/* ALL PARTICIPANTS & STANDINGS */}
+      <Card className="overflow-hidden shadow-sm">
+        <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/70 px-5 py-3.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+            All Participants & Standings
+          </div>
+          <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-bold text-orange-700">
+            {list.length} {list.length === 1 ? "Member" : "Members"}
+          </span>
         </div>
-        {members.slice(3).map((m, i) => {
-          const rank = i + 4;
-          const own = m === "Aarav Sharma";
-          const points = (10 - i) * 1000;
-          const tier = getTierForAura(points);
-          return (
-            <div
-              className={cn("flex items-center gap-3 border-b p-4 last:border-0 transition hover:bg-orange-50/40", own && "bg-orange-50/70")}
-              key={m}
-            >
-              <b className="w-6 text-center text-sm font-bold text-zinc-400">{rank}</b>
-              <Avatar name={m} />
-              <span className="flex-1">
-                <b className="text-sm font-semibold text-zinc-900">
-                  {m}
-                  {own && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">You</span>}
-                </b>
-                <small className="flex items-center gap-1 text-xs text-zinc-500">
-                  <img src={tier.badgeUrl} alt={tier.name} className="h-3.5 w-3.5 object-contain inline-block" />
-                  {tier.name}
-                </small>
-              </span>
-              <b className="text-sm font-bold text-orange-600">{points.toLocaleString()} Aura</b>
-            </div>
-          );
-        })}
+        {list.length === 0 ? (
+          <div className="py-10 text-center text-xs text-zinc-400">
+            No participants found yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-100">
+            {list.map((m: any, i: number) => {
+              const rank = m.rank || i + 1;
+              const own =
+                (currentUserEmail && m.email?.toLowerCase() === currentUserEmail.toLowerCase()) ||
+                (currentUserName && m.name?.toLowerCase() === currentUserName.toLowerCase());
+              const points = typeof m.points === "number" ? m.points : 0;
+              const tier = getTierForAura(points);
+
+              return (
+                <div
+                  className={cn(
+                    "flex items-center gap-3.5 p-4 transition hover:bg-orange-50/40",
+                    own && "bg-orange-50/70 ring-1 ring-inset ring-orange-200"
+                  )}
+                  key={m.id || m.email || i}
+                >
+                  <div className="flex w-7 justify-center shrink-0">
+                    {rank === 1 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-400 text-xs font-black text-amber-950 shadow-xs" title="Rank 1 - Gold">
+                        🥇
+                      </span>
+                    ) : rank === 2 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-slate-300 text-xs font-black text-slate-800 shadow-xs" title="Rank 2 - Silver">
+                        🥈
+                      </span>
+                    ) : rank === 3 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-700 text-xs font-black text-amber-100 shadow-xs" title="Rank 3 - Bronze">
+                        🥉
+                      </span>
+                    ) : (
+                      <b className="text-sm font-bold text-zinc-400">{rank}</b>
+                    )}
+                  </div>
+
+                  <Avatar name={m.name || m.email} />
+
+                  <span className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <b className="text-sm font-semibold text-zinc-900 truncate">
+                        {m.name || m.email}
+                      </b>
+                      {own && (
+                        <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700 shrink-0">
+                          You
+                        </span>
+                      )}
+                    </div>
+                    <small className="flex items-center gap-1 text-xs text-zinc-500 mt-0.5">
+                      <img src={tier.badgeUrl} alt={tier.name} className="h-3.5 w-3.5 object-contain inline-block shrink-0" />
+                      <span className="truncate">{tier.name} · Level {tier.level}</span>
+                    </small>
+                  </span>
+
+                  <div className="text-right shrink-0">
+                    <b className="text-sm font-bold text-orange-600 block whitespace-nowrap">
+                      {points.toLocaleString()} Aura
+                    </b>
+                    <span className="text-[10px] font-medium text-zinc-400">
+                      Rank #{rank}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
     </>
   );

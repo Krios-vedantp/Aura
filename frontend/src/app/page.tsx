@@ -2,7 +2,7 @@ import { AuraApp } from "@/components/aura/aura-app";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getUsersAction } from "@/actions/user.actions";
-import { getAuraBalanceAction, getCumulativeAuraAction, getAuraHistoryAction } from "@/actions/aura.actions";
+import { getAuraBalanceAction, getCumulativeAuraAction, getAuraHistoryAction, getLeaderboardAction } from "@/actions/aura.actions";
 import { getTasksAction } from "@/actions/task.actions";
 import { getStoreItemsAction, getAllRedemptionsAction, getUserRedemptionsAction } from "@/actions/store.actions";
 import { getTeamsAction, getKudosAction } from "@/actions/team.actions";
@@ -62,6 +62,9 @@ export default async function Home({
       .filter((tx: any) => tx.amount > 0)
       .reduce((sum: number, tx: any) => sum + (Number(tx.amount) || 0), 0);
   }
+
+  const leaderboardRes = await getLeaderboardAction();
+  const initialLeaderboard = leaderboardRes.success && Array.isArray(leaderboardRes.data) ? leaderboardRes.data : [];
 
   const tasksRes = await getTasksAction();
   const initialTasks = tasksRes.success ? tasksRes.data : [];
@@ -127,6 +130,8 @@ export default async function Home({
       initialPreferences={initialPreferences}
       initialDeliverySummary={initialDeliverySummary}
       initialDeliveriesData={initialDeliveriesData}
+      initialLeaderboard={initialLeaderboard}
+      sessionEmail={session!.email}
       initialTab={initialTab}
       sessionRoles={session?.roles || []}
     />
