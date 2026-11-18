@@ -21,11 +21,21 @@ userRouter.get('/', requireAuth, async (_req: Request, res: Response): Promise<v
 
 /**
  * GET /api/users/:id
- * Returns a user by ID. Requires auth.
+ * Returns a user profile by ID.
+ * Field-level access control:
+ * - Ordinary members viewing other users receive only public profile fields (id, name, avatarUrl, teams).
+ * - Self or ADMIN/SUPERADMIN receive full account metadata.
+ * - Password hashes and authentication secrets are never exposed.
  */
 userRouter.get('/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const user = await UserService.getUserById(req.params.id as string);
+    const targetId = req.params.id;
+    if (!targetId || typeof targetId !== 'string' || targetId.trim() === '') {
+      res.status(400).json({ success: false, error: 'User ID is required', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const session = req.session!;
+    const user = await UserService.getUserById(targetId.trim(), session.userId, session.roles || []);
     res.json({ success: true, data: user });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
@@ -62,17 +72,24 @@ userRouter.post('/', requireRole('ADMIN', 'SUPERADMIN'), async (req: Request, re
 
 /**
  * DELETE /api/users/:id
- * Deletes a user with cascading cleanup. Requires ADMIN or SUPERADMIN.
+ * Safely deactivates a user account (soft-delete), preserving all historical ledger records,
+ * tasks, and audit logs while immediately revoking sessions and blocking login.
+ * Requires ADMIN or SUPERADMIN.
  */
 userRouter.delete('/:id', requireRole('ADMIN', 'SUPERADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
+    const targetId = req.params.id;
+    if (!targetId || typeof targetId !== 'string' || targetId.trim() === '') {
+      res.status(400).json({ success: false, error: 'User ID is required', code: 'VALIDATION_ERROR' });
+      return;
+    }
     const session = req.session!;
     const result = await UserService.deleteUser(
-      req.params.id as string,
+      targetId.trim(),
       session.roles || [],
       session.userId
     );
-    res.json({ message: 'Member deleted successfully', ...result });
+    res.json(result);
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });

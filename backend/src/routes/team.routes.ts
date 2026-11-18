@@ -137,12 +137,37 @@ teamRouter.post('/:teamId/join', requireAuth, async (req: Request, res: Response
 
 /**
  * GET /api/teams/kudos
- * Returns recent kudos. Requires auth.
+ * Returns recent kudos with persisted reaction counts and user-selected reactions. Requires auth.
  */
-teamRouter.get('/kudos', requireAuth, async (_req: Request, res: Response): Promise<void> => {
+teamRouter.get('/kudos', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const kudos = await KudosService.getRecentKudos(20);
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+    const session = req.session;
+    const kudos = await KudosService.getRecentKudos(limit, session?.userId);
     res.json({ success: true, data: kudos });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * POST /api/teams/kudos/:id/react
+ * Toggles a reaction (emoji) on a Kudos post. Requires auth.
+ */
+teamRouter.post('/kudos/:id/react', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const kudosId = req.params.id as string;
+    const { emoji } = req.body as { emoji?: string };
+    const session = req.session!;
+
+    if (!kudosId || typeof kudosId !== 'string' || !emoji) {
+      res.status(400).json({ success: false, error: 'Kudos ID and emoji are required', code: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const result = await KudosService.toggleReaction(kudosId.trim(), session.userId, emoji);
+    res.json({ success: true, data: result });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });

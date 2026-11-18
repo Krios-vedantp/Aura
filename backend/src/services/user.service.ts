@@ -9,24 +9,72 @@ import { hashPassword } from '../lib/auth';
  */
 export class UserService {
   
-  static async getUserById(userId: string) {
-    if (!userId) throw new ValidationError('User ID is required');
+  static async getUserById(targetUserId: string, callerUserId?: string, callerRoles: string[] = []) {
+    if (!targetUserId || typeof targetUserId !== 'string' || targetUserId.trim() === '') {
+      throw new ValidationError('User ID is required');
+    }
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        employeeId: true,
-        name: true,
-        email: true,
-        avatarUrl: true,
-        status: true,
-        createdAt: true,
-      }
-    });
+    const trimmedId = targetUserId.trim();
+    if (trimmedId.length > 100) {
+      throw new ValidationError('Invalid User ID format');
+    }
 
-    if (!user) throw new NotFoundError('User not found');
-    return user;
+    const isSelf = callerUserId === trimmedId;
+    const isAdminOrSuperAdmin = callerRoles.some(r => ['ADMIN', 'SUPERADMIN'].includes(r.toUpperCase()));
+    const canAccessRestricted = isSelf || isAdminOrSuperAdmin;
+
+    if (canAccessRestricted) {
+      const user = await prisma.user.findUnique({
+        where: { id: trimmedId },
+        select: {
+          id: true,
+          employeeId: true,
+          name: true,
+          email: true,
+          avatarUrl: true,
+          status: true,
+          createdAt: true,
+          batch: { select: { id: true, name: true, year: true } },
+          roles: { select: { role: { select: { id: true, name: true } } } },
+          teamMembers: { select: { team: { select: { id: true, name: true } }, role: true } },
+        }
+      });
+
+      if (!user) throw new NotFoundError('User not found');
+
+      return {
+        id: user.id,
+        employeeId: user.employeeId,
+        name: user.name,
+        email: user.email,
+        avatarUrl: user.avatarUrl,
+        status: user.status,
+        createdAt: user.createdAt,
+        batch: user.batch,
+        roles: user.roles.map(r => r.role.name),
+        teams: user.teamMembers.map(tm => ({ id: tm.team.id, name: tm.team.name, role: tm.role })),
+      };
+    } else {
+      // Public profile view for other members: only public fields exposed
+      const user = await prisma.user.findUnique({
+        where: { id: trimmedId },
+        select: {
+          id: true,
+          name: true,
+          avatarUrl: true,
+          teamMembers: { select: { team: { select: { id: true, name: true } }, role: true } },
+        }
+      });
+
+      if (!user) throw new NotFoundError('User not found');
+
+      return {
+        id: user.id,
+        name: user.name,
+        avatarUrl: user.avatarUrl,
+        teams: user.teamMembers.map(tm => ({ id: tm.team.id, name: tm.team.name, role: tm.role })),
+      };
+    }
   }
 
   static async getUsers() {
@@ -85,15 +133,26 @@ export class UserService {
     });
   }
 
+  /**
+   * Deactivates a user (safe soft-delete).
+   * Preserves all historical Aura transactions, tasks, assignments, submissions, reviews,
+   * kudos, and audit logs.
+   * Cancels pending reset requests, removes active squad membership, sets status to INACTIVE,
+   * updates passwordChangedAt to immediately invalidate any active JWT sessions, and blocks future logins.
+   */
   static async deleteUser(targetUserId: string, callerRoles: string[] = [], callerUserId?: string) {
-    if (!targetUserId) throw new ValidationError('User ID is required');
+    if (!targetUserId || typeof targetUserId !== 'string' || targetUserId.trim() === '') {
+      throw new ValidationError('User ID is required');
+    }
 
-    if (callerUserId && targetUserId === callerUserId) {
-      throw new AuthorizationError('You cannot delete your own account');
+    const trimmedId = targetUserId.trim();
+
+    if (callerUserId && trimmedId === callerUserId) {
+      throw new AuthorizationError('You cannot deactivate your own account');
     }
 
     const targetUser = await prisma.user.findUnique({
-      where: { id: targetUserId },
+      where: { id: trimmedId },
       include: { roles: { include: { role: true } } },
     });
 
@@ -103,141 +162,68 @@ export class UserService {
     const targetIsAdmin = targetUser.roles.some((r) => r.role.name.toUpperCase() === 'ADMIN');
     const callerIsSuperAdmin = callerRoles.some((r) => r.toUpperCase() === 'SUPERADMIN');
 
-    // Rule: Admins cannot delete Superadmins or other Admins
+    // Rule: Admins cannot deactivate Superadmins or other Admins
     if (!callerIsSuperAdmin && (targetIsSuperAdmin || targetIsAdmin)) {
-      throw new AuthorizationError('Admins cannot delete other Admins or Superadmins');
+      throw new AuthorizationError('Admins cannot deactivate other Admins or Superadmins');
     }
 
-    // Cascade delete in transaction to clean up ALL foreign key relations
-    await prisma.$transaction(async (tx: any) => {
-      // 1. Clean up password reset requests where user is the target
-      await tx.passwordResetRequest.deleteMany({
-        where: { userId: targetUserId },
-      });
-      // Nullify operator references (schema uses onDelete: SetNull for these)
-      await tx.passwordResetRequest.updateMany({
-        where: { verifiedById: targetUserId },
-        data: { verifiedById: null },
-      });
-      await tx.passwordResetRequest.updateMany({
-        where: { issuedById: targetUserId },
-        data: { issuedById: null },
-      });
-      await tx.passwordResetRequest.updateMany({
-        where: { cancelledById: targetUserId },
-        data: { cancelledById: null },
-      });
-
-      // 2. Notification deliveries (child of Notification) then notifications & preferences
-      const userNotifications = await tx.notification.findMany({
-        where: { userId: targetUserId },
-        select: { id: true },
-      });
-      if (userNotifications.length > 0) {
-        await tx.notificationDelivery.deleteMany({
-          where: { notificationId: { in: userNotifications.map((n: any) => n.id) } },
-        });
-      }
-      await tx.notification.deleteMany({ where: { userId: targetUserId } });
-      await tx.notificationPreference.deleteMany({ where: { userId: targetUserId } });
-
-      // 3. User badges, transactions, redemptions, kudos
-      await tx.userBadge.deleteMany({ where: { userId: targetUserId } });
-      await tx.auraTransaction.deleteMany({ where: { userId: targetUserId } });
-      await tx.redemption.deleteMany({ where: { userId: targetUserId } });
-      await tx.kudos.deleteMany({
+    // Safety rule: Never deactivate the last active Superadmin
+    if (targetIsSuperAdmin) {
+      const activeSuperAdminCount = await prisma.user.count({
         where: {
-          OR: [{ senderId: targetUserId }, { receiverId: targetUserId }],
+          status: 'ACTIVE',
+          roles: { some: { role: { name: 'SUPERADMIN' } } },
+        },
+      });
+      if (activeSuperAdminCount <= 1) {
+        throw new AuthorizationError('Cannot deactivate the last active Superadmin account');
+      }
+    }
+
+    // Safe deactivation transaction: preserves ALL financial, task, and audit history
+    await prisma.$transaction(async (tx: any) => {
+      // 1. Cancel pending password reset requests for this user
+      await tx.passwordResetRequest.updateMany({
+        where: {
+          userId: trimmedId,
+          status: { in: ['PENDING', 'VERIFIED', 'LINK_ISSUED'] },
+        },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancellationReason: 'User deactivated',
         },
       });
 
-      // 4. Task submissions, reviews, and assignments
-      //    — clean up reviews BY this user
-      await tx.taskReview.deleteMany({ where: { reviewerId: targetUserId } });
-      //    — clean up submissions BY this user (and their reviews first)
-      const submissions = await tx.taskSubmission.findMany({ where: { submittedById: targetUserId }, select: { id: true } });
-      if (submissions.length > 0) {
-        await tx.taskReview.deleteMany({ where: { submissionId: { in: submissions.map((s: any) => s.id) } } });
-      }
-      await tx.taskSubmission.deleteMany({ where: { submittedById: targetUserId } });
-      //    — clean up assignments TO this user (and their submissions/reviews first)
-      const assignments = await tx.taskAssignment.findMany({ where: { userId: targetUserId }, select: { id: true } });
-      if (assignments.length > 0) {
-        const assignmentIds = assignments.map((a: any) => a.id);
-        const assignmentSubmissions = await tx.taskSubmission.findMany({
-          where: { assignmentId: { in: assignmentIds } },
-          select: { id: true },
-        });
-        if (assignmentSubmissions.length > 0) {
-          await tx.taskReview.deleteMany({ where: { submissionId: { in: assignmentSubmissions.map((s: any) => s.id) } } });
-          await tx.taskSubmission.deleteMany({ where: { assignmentId: { in: assignmentIds } } });
-        }
-      }
-      await tx.taskAssignment.deleteMany({ where: { userId: targetUserId } });
-      //    — clean up assignments MADE BY this user (and their child submissions/reviews)
-      const assignedByMe = await tx.taskAssignment.findMany({ where: { assignedById: targetUserId }, select: { id: true } });
-      if (assignedByMe.length > 0) {
-        const abmIds = assignedByMe.map((a: any) => a.id);
-        const abmSubmissions = await tx.taskSubmission.findMany({
-          where: { assignmentId: { in: abmIds } },
-          select: { id: true },
-        });
-        if (abmSubmissions.length > 0) {
-          await tx.taskReview.deleteMany({ where: { submissionId: { in: abmSubmissions.map((s: any) => s.id) } } });
-          await tx.taskSubmission.deleteMany({ where: { assignmentId: { in: abmIds } } });
-        }
-        await tx.taskAssignment.deleteMany({ where: { assignedById: targetUserId } });
-      }
+      // 2. Remove user from active squad memberships so team leaderboards reflect active roster
+      await tx.teamMember.deleteMany({ where: { userId: trimmedId } });
 
-      // 5. Tasks CREATED BY this user (and all their children)
-      const createdTasks = await tx.task.findMany({ where: { createdById: targetUserId }, select: { id: true } });
-      if (createdTasks.length > 0) {
-        const taskIds = createdTasks.map((t: any) => t.id);
-        // Find all assignments under those tasks
-        const taskAssignments = await tx.taskAssignment.findMany({
-          where: { taskId: { in: taskIds } },
-          select: { id: true },
-        });
-        if (taskAssignments.length > 0) {
-          const taIds = taskAssignments.map((a: any) => a.id);
-          const taSubs = await tx.taskSubmission.findMany({
-            where: { assignmentId: { in: taIds } },
-            select: { id: true },
-          });
-          if (taSubs.length > 0) {
-            await tx.taskReview.deleteMany({ where: { submissionId: { in: taSubs.map((s: any) => s.id) } } });
-            await tx.taskSubmission.deleteMany({ where: { assignmentId: { in: taIds } } });
-          }
-          await tx.taskAssignment.deleteMany({ where: { taskId: { in: taskIds } } });
-        }
-        await tx.task.deleteMany({ where: { createdById: targetUserId } });
-      }
-
-      // 6. Remove member from all Teams
-      await tx.teamMember.deleteMany({ where: { userId: targetUserId } });
-
-      // 7. Teams CREATED BY this user — reassign or delete
-      //    Delete members first, then the team
-      const createdTeams = await tx.team.findMany({ where: { createdById: targetUserId }, select: { id: true } });
-      if (createdTeams.length > 0) {
-        const teamIds = createdTeams.map((t: any) => t.id);
-        await tx.teamMember.deleteMany({ where: { teamId: { in: teamIds } } });
-        await tx.team.deleteMany({ where: { createdById: targetUserId } });
-      }
-
-      // 8. Audit logs — nullify the actor reference
-      await tx.auditLog.updateMany({
-        where: { actorId: targetUserId },
-        data: { actorId: null },
+      // 3. Mark user INACTIVE and set passwordChangedAt to now (invalidates existing JWTs immediately)
+      await tx.user.update({
+        where: { id: trimmedId },
+        data: {
+          status: 'INACTIVE',
+          passwordChangedAt: new Date(),
+        },
       });
 
-      // 9. User Roles
-      await tx.userRole.deleteMany({ where: { userId: targetUserId } });
-
-      // 10. Delete User
-      await tx.user.delete({ where: { id: targetUserId } });
+      // 4. Record audit log preserving complete attribution
+      await tx.auditLog.create({
+        data: {
+          action: 'USER_DEACTIVATED',
+          entityType: 'User',
+          entityId: trimmedId,
+          actorId: callerUserId || null,
+          metadata: {
+            targetUserId: trimmedId,
+            targetUserName: targetUser.name,
+            targetUserEmail: targetUser.email,
+            deactivatedAt: new Date().toISOString(),
+          },
+        },
+      });
     });
 
-    return { success: true };
+    return { success: true, message: 'Member deactivated successfully', status: 'INACTIVE' };
   }
 }

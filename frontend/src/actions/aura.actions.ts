@@ -41,6 +41,11 @@ export async function redeemAuraAction(formData: FormData) {
   return await apiClient.post('/aura/redeem', { productName, amount });
 }
 
-export async function getLeaderboardAction() {
-  return await apiClient.get('/aura/leaderboard');
+export async function getLeaderboardAction(params?: {
+  timeframe?: 'monthly' | 'all-time';
+  month?: number;
+  year?: number;
+  limit?: number;
+}) {
+  return await apiClient.get('/aura/leaderboard', params);
 }

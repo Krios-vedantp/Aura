@@ -1,7 +1,10 @@
 import { prisma } from '../lib/prisma';
-import { ValidationError } from '../lib/errors';
+import { ValidationError, NotFoundError } from '../lib/errors';
 import { AuraService } from './aura.service';
 import { NotificationService } from './notification.service';
+
+export const ALLOWED_KUDOS_EMOJIS = ['🔥', '🚀', '❤️', '👏'] as const;
+export type KudosEmoji = (typeof ALLOWED_KUDOS_EMOJIS)[number];
 
 export class KudosService {
   /**
@@ -66,16 +69,134 @@ export class KudosService {
   }
 
   /**
-   * Retrieves recent Kudos moments for the Aura Wall.
+   * Toggles a reaction (emoji) for a Kudos post by a user.
+   * If already reacted with this emoji, removes it.
+   * If not reacted, creates it.
+   * Returns updated reaction counts and user's selected reactions for the post.
    */
-  static async getRecentKudos(limit = 20) {
-    return await prisma.kudos.findMany({
+  static async toggleReaction(kudosId: string, userId: string, emoji: string) {
+    if (!kudosId || !userId || !emoji) {
+      throw new ValidationError('Kudos ID, User ID, and emoji are required');
+    }
+
+    if (!ALLOWED_KUDOS_EMOJIS.includes(emoji as KudosEmoji)) {
+      throw new ValidationError(`Invalid reaction emoji. Supported: ${ALLOWED_KUDOS_EMOJIS.join(', ')}`);
+    }
+
+    const kudos = await prisma.kudos.findUnique({
+      where: { id: kudosId },
+      select: { id: true },
+    });
+
+    if (!kudos) {
+      throw new NotFoundError('Kudos post not found');
+    }
+
+    const existing = await prisma.kudosReaction.findUnique({
+      where: {
+        kudosId_userId_emoji: {
+          kudosId,
+          userId,
+          emoji,
+        },
+      },
+    });
+
+    let reacted: boolean;
+    if (existing) {
+      await prisma.kudosReaction.delete({
+        where: { id: existing.id },
+      });
+      reacted = false;
+    } else {
+      await prisma.kudosReaction.create({
+        data: {
+          kudosId,
+          userId,
+          emoji,
+        },
+      });
+      reacted = true;
+    }
+
+    const counts = await this.getReactionCounts(kudosId);
+    const userReactions = await this.getUserReactions(kudosId, userId);
+
+    return {
+      kudosId,
+      emoji,
+      reacted,
+      counts,
+      userReactions,
+    };
+  }
+
+  /**
+   * Retrieves aggregated reaction counts for a Kudos post.
+   */
+  static async getReactionCounts(kudosId: string): Promise<Record<string, number>> {
+    const grouped = await prisma.kudosReaction.groupBy({
+      by: ['emoji'],
+      where: { kudosId },
+      _count: { emoji: true },
+    });
+
+    const counts: Record<string, number> = {};
+    for (const item of grouped) {
+      counts[item.emoji] = item._count.emoji;
+    }
+    return counts;
+  }
+
+  /**
+   * Retrieves reaction emojis selected by a specific user for a Kudos post.
+   */
+  static async getUserReactions(kudosId: string, userId: string): Promise<string[]> {
+    const reactions = await prisma.kudosReaction.findMany({
+      where: { kudosId, userId },
+      select: { emoji: true },
+    });
+    return reactions.map((r) => r.emoji);
+  }
+
+  /**
+   * Retrieves recent Kudos moments for the Aura Wall with persisted reactions
+   * and the calling user's active reactions.
+   */
+  static async getRecentKudos(limit = 20, currentUserId?: string) {
+    const kudosList = await prisma.kudos.findMany({
       include: {
         sender: { select: { id: true, name: true, email: true } },
         receiver: { select: { id: true, name: true, email: true } },
+        reactions: {
+          select: {
+            emoji: true,
+            userId: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
+
+    return kudosList.map((k) => {
+      const counts: Record<string, number> = {};
+      const userReactions: string[] = [];
+
+      for (const r of k.reactions) {
+        counts[r.emoji] = (counts[r.emoji] || 0) + 1;
+        if (currentUserId && r.userId === currentUserId) {
+          userReactions.push(r.emoji);
+        }
+      }
+
+      const { reactions: _rawReactions, ...rest } = k;
+      return {
+        ...rest,
+        reactions: counts,
+        userReactions,
+      };
+    });
   }
 }
+

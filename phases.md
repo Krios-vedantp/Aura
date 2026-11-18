@@ -115,6 +115,18 @@ This document tracks the phased development, feature delivery, and deployment re
   - Purged obsolete legacy files from root.
 - **Status:** **COMPLETED**
 
+### PHASE-15: Production Stabilization, Security Hardening & Ledger Audit Integrity
+- **Objective:** Fix reported code review findings across authorization, ledger auditability, aggregation performance, fake activity feeds, waterfall latency, and ephemeral reactions.
+- **Scope:**
+  - **Fix 1 (P0):** User Profile Data Exposure — Restricted sensitive fields (`email`, `employeeId`, `status`) to self and admins; exposed only public profile (`id`, `name`, `avatarUrl`, `teams`) to standard members.
+  - **Fix 3 (P0):** Safe User Deactivation — Replaced destructive cascading hard-deletes with soft-deactivation (`status = 'INACTIVE'`), session invalidation, and 100% preservation of all financial transactions (`AuraTransaction`), tasks, and audit logs.
+  - **Fix 2 (P0):** Aura Leaderboard Aggregation — Created `LeaderboardService` implementing database-level positive earning aggregation, monthly calendar boundary logic, redemption exclusion, and privacy-safe DTOs.
+  - **Fix 4 (P1):** Real-Time Verified Activity Feed — Created `ActivityService` aggregating authentic events from `Kudos`, approved `TaskReview`, and `Redemption`; eliminated all hardcoded mock client strings.
+  - **Fix 6 (P1):** Homepage Waterfall Elimination — Concurrently orchestrated 15 independent server fetches via `Promise.allSettled` in `frontend/src/app/page.tsx` with resilient error boundaries and role-gated observability calls.
+  - **Fix 5 (P1):** Persistent Relational Kudos Reactions — Added `KudosReaction` database model with unique composite constraint `@@unique([kudosId, userId, emoji])`, atomic toggle backend endpoint, and optimistic frontend state.
+- **Status:** **COMPLETED**
+- **Deliverables:** 4 new automated test suites, 118/118 passing backend tests, clean Next.js 16 production build, 0 lint errors, and zero data loss.
+
 ### UX & Mobile Ergonomics Track
 - **Objective:** First-class responsive mobile experience and accessible form controls.
 - **Scope:**
@@ -138,4 +150,5 @@ This document tracks the phased development, feature delivery, and deployment re
 | **PHASE-12** | Test Suites, Security Hardening & Admin-Assisted Password Reset | **COMPLETED** |
 | **PHASE-13** | Dynamic Monthly Leaderboards, Podium Rankings & Gamification | **COMPLETED** |
 | **PHASE-14** | Decoupled Frontend/Backend Architecture & Render Deployment | **COMPLETED** |
+| **PHASE-15** | Production Stabilization, Security Hardening & Ledger Audit Integrity (Fixes 1-6) | **COMPLETED** |
 | **UX Polish** | Mobile Drawer Navigation, Password Toggle & Full Name Display | **COMPLETED** |

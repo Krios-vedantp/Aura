@@ -51,6 +51,7 @@ import { RecoveryQueuePage } from "@/components/aura/recovery-queue";
 import { logoutAction } from "@/actions/auth.actions";
 import { createUserAction, deleteUserAction } from "@/actions/user.actions";
 import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction, getLeaderboardAction } from "@/actions/aura.actions";
+import { getActivityAction } from "@/actions/activity.actions";
 import { createTaskAction, submitTaskAction, reviewTaskAction, deleteTaskAction, updateAssignmentStatusAction } from "@/actions/task.actions";
 import { createStoreItemAction, redeemStoreItemAction, fulfillRedemptionAction } from "@/actions/store.actions";
 import {
@@ -182,6 +183,7 @@ export function AuraApp({
   sessionRoles = [],
   initialLeaderboard = [],
   sessionEmail = "",
+  initialActivity = [],
 }: {
   initialRole?: string;
   userName?: string;
@@ -202,6 +204,7 @@ export function AuraApp({
   sessionRoles?: string[];
   initialLeaderboard?: any[];
   sessionEmail?: string;
+  initialActivity?: any[];
 }) {
   if (initialUsers && initialUsers.length > 0) {
     members = initialUsers.map((u: any) => u.name || u.email);
@@ -748,6 +751,7 @@ export function AuraApp({
                 initialTasks={initialTasks}
                 userName={userName}
                 topTeam={initialTeams?.[0]}
+                initialActivity={initialActivity}
               />
             ) : (
               <AdminHome
@@ -757,6 +761,7 @@ export function AuraApp({
                 openCreateTask={() => setShowCreateTask(true)}
                 initialTasks={initialTasks}
                 topTeam={initialTeams?.[0]}
+                initialActivity={initialActivity}
               />
             ))}
           {page === "tasks" && (
@@ -1088,6 +1093,7 @@ function MemberHome({
   initialTasks,
   userName,
   topTeam,
+  initialActivity = [],
 }: {
   go: (p: Page) => void;
   open: (t: any) => void;
@@ -1097,6 +1103,7 @@ function MemberHome({
   initialTasks?: any[];
   userName?: string;
   topTeam?: any;
+  initialActivity?: any[];
 }) {
   const displayName = (() => {
     // Prefer the full name from the user record (e.g. "Aarav Sharma" → "Aarav")
@@ -1267,7 +1274,7 @@ function MemberHome({
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_.8fr]">
         <div className="space-y-6">
           <TaskList open={open} initialTasks={initialTasks} />
-          <Feed />
+          <Feed initialActivity={initialActivity} />
         </div>
         <div className="space-y-6">
           <TagCard topTeam={topTeam} />
@@ -1316,6 +1323,7 @@ function AdminHome({
   openCreateTask,
   initialTasks,
   topTeam,
+  initialActivity = [],
 }: {
   superadmin: boolean;
   go: (p: Page) => void;
@@ -1323,6 +1331,7 @@ function AdminHome({
   openCreateTask: () => void;
   initialTasks?: any[];
   topTeam?: any;
+  initialActivity?: any[];
 }) {
   const stat = superadmin
     ? [
@@ -1398,7 +1407,7 @@ function AdminHome({
         </Card>
         <div className="space-y-6">
           <TagCard topTeam={topTeam} />
-          <Feed />
+          <Feed initialActivity={initialActivity} />
         </div>
       </div>
     </>
@@ -1472,23 +1481,67 @@ function TaskList({ open, initialTasks }: { open: (t: any) => void; initialTasks
   );
 }
 
-function Feed() {
-  const displayFeed = members.slice(0, 3);
+function formatRelativeTime(dateStr?: string) {
+  if (!dateStr) return "Recently";
+  try {
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+    if (diffSec < 60) return "Just now";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return "Recently";
+  }
+}
+
+function Feed({ initialActivity = [] }: { initialActivity?: any[] }) {
+  const [activities, setActivities] = useState<any[]>(initialActivity);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (initialActivity && initialActivity.length > 0) {
+      setActivities(initialActivity);
+    } else {
+      setLoading(true);
+      getActivityAction(5)
+        .then((res) => {
+          if (res.success && Array.isArray(res.data)) {
+            setActivities(res.data);
+          }
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [initialActivity]);
+
   return (
     <Card className="p-5">
-      <b>Recent Aura Wall activity</b>
-      {displayFeed.length === 0 ? (
+      <b className="text-zinc-900">Recent workspace activity</b>
+      {loading && activities.length === 0 ? (
+        <p className="mt-4 text-xs text-zinc-400">Loading activity...</p>
+      ) : activities.length === 0 ? (
         <p className="mt-4 text-xs text-zinc-400">No recent activity.</p>
       ) : (
-        displayFeed.map((m) => (
-          <div className="mt-4 flex gap-3" key={m}>
-            <Avatar name={m} />
-            <p className="text-sm text-zinc-600">
-              <b className="text-zinc-900">{m}</b> active on Aura
-              <small className="block text-zinc-400">Recently</small>
-            </p>
-          </div>
-        ))
+        <div className="space-y-3.5 mt-3.5">
+          {activities.slice(0, 5).map((act) => (
+            <div className="flex items-start gap-3" key={act.id}>
+              <Avatar name={act.actor?.name || "Teammate"} />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-zinc-600 leading-snug">
+                  <b className="text-zinc-900 font-semibold">{act.actor?.name || "Teammate"}</b>{" "}
+                  {act.description}
+                </p>
+                <time className="block text-[11px] text-zinc-400 font-medium mt-0.5">
+                  {formatRelativeTime(act.timestamp)}
+                </time>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </Card>
   );

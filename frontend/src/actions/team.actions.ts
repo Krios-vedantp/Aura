@@ -64,6 +64,10 @@ export async function getKudosAction() {
   return await apiClient.get('/teams/kudos', { limit: 20 });
 }
 
+export async function reactToKudosAction(kudosId: string, emoji: string) {
+  return await apiClient.post(`/teams/kudos/${kudosId}/react`, { emoji });
+}
+
 export async function sendKudosAction(formData: FormData) {
   const receiverId = formData.get('receiverId') as string;
   const message = formData.get('message') as string;
