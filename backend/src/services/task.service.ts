@@ -242,6 +242,10 @@ export class TaskService {
       throw new NotFoundError('Task assignment not found');
     }
 
+    if (existingAssignment.userId !== submittedById) {
+      throw new AuthorizationError('You are not assigned to this task');
+    }
+
     const isResubmission = existingAssignment.status === 'NEEDS_CHANGES';
 
     const submission = await prisma.$transaction(async (tx: any) => {
@@ -275,7 +279,7 @@ export class TaskService {
           roles: {
             some: {
               role: {
-                name: { in: ['ADMIN', 'SUPERADMIN', 'Admin', 'Superadmin'] },
+                name: { in: ['ADMIN', 'SUPERADMIN'] },
               },
             },
           },

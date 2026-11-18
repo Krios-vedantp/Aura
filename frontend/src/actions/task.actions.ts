@@ -16,6 +16,10 @@ export async function createTaskAction(formData: FormData) {
   const assigneeId = (!assignToAll && rawAssignee) ? rawAssignee : undefined;
   const deadline = (formData.get('deadline') as string) || undefined;
 
+  if (!title?.trim() || isNaN(baseAura) || baseAura <= 0) {
+    return { success: false, error: 'Task title and a positive Aura reward are required' };
+  }
+
   const res = await apiClient.post('/tasks', {
     title,
     description,

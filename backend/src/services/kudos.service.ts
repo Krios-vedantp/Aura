@@ -67,10 +67,9 @@ export class KudosService {
 
   /**
    * Retrieves recent Kudos moments for the Aura Wall.
-   * Auto-seeds initial moments if the table is empty.
    */
   static async getRecentKudos(limit = 20) {
-    let items = await prisma.kudos.findMany({
+    return await prisma.kudos.findMany({
       include: {
         sender: { select: { id: true, name: true, email: true } },
         receiver: { select: { id: true, name: true, email: true } },
@@ -78,40 +77,5 @@ export class KudosService {
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
-
-    if (items.length === 0) {
-      const users = await prisma.user.findMany({ take: 5 });
-      if (users.length >= 2) {
-        const sampleNotes = [
-          'Brilliant work untangling the database migration blockers!',
-          'Thanks for jumping into the customer insight sprint on short notice.',
-          'Great presentation on our technical roadmap today.',
-          'Exceptional dedication to UI polish and user feedback.',
-        ];
-
-        for (let i = 0; i < sampleNotes.length; i++) {
-          const sender = users[i % users.length];
-          const receiver = users[(i + 1) % users.length];
-          await prisma.kudos.create({
-            data: {
-              senderId: sender.id,
-              receiverId: receiver.id,
-              message: sampleNotes[i],
-            }
-          });
-        }
-
-        items = await prisma.kudos.findMany({
-          include: {
-            sender: { select: { id: true, name: true, email: true } },
-            receiver: { select: { id: true, name: true, email: true } },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: limit,
-        });
-      }
-    }
-
-    return items;
   }
 }

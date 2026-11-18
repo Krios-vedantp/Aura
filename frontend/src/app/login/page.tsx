@@ -24,6 +24,7 @@ function LoginForm() {
     const res = await loginAction(formData);
     
     if (res.success) {
+      setLoading(false);
       router.push(redirectTo);
     } else {
       setError((res as any).error || "Login failed");
@@ -46,7 +47,6 @@ function LoginForm() {
             🔒 Please sign in to access that page
           </p>
         )}
-        {!redirectTo.includes("/") && <div className="mb-4" />}
         
         {error && <div className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-600 text-center">{error}</div>}
         

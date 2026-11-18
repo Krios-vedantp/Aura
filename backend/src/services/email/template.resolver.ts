@@ -1,4 +1,4 @@
-import { Notification, User } from '@prisma/client';
+import { Notification } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { escapeHtml } from './utils';
 import { renderEmailLayout } from './templates/layout';
@@ -216,6 +216,24 @@ export class TemplateResolver {
           <p>Hi <span class="strong">${safeName}</span>,</p>
           <p>${safeMessage}</p>
           <a href="${process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/?tab=home" class="btn">Go to Admin Dashboard</a>
+        `;
+
+        return {
+          subject,
+          text,
+          html: renderEmailLayout(subject, htmlContent),
+        };
+      }
+
+      case 'PASSWORD_RESET_REQUESTED': {
+        const safeMessage = escapeHtml(notification.message);
+        const subject = notification.title || 'Password Reset Request Received 🔐';
+        const text = `Hi ${user.name || 'there'},\n\n${notification.message}\n\nPlease log in to the Operator Recovery Queue to verify the employee.`;
+        const htmlContent = `
+          <p>Hi <span class="strong">${safeName}</span>,</p>
+          <p>${safeMessage}</p>
+          <p>Please log in to the Operator Recovery Queue to verify the employee and issue a one-time link.</p>
+          <a href="${process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/?tab=recovery-queue" class="btn">View Recovery Queue</a>
         `;
 
         return {

@@ -8,6 +8,8 @@
  * 4. Fallback deterministic heuristic generation ensures offline robustness if no external LLM key is configured.
  */
 
+import { ValidationError } from '../lib/errors';
+
 export interface AiTaskDraft {
   title: string;
   description: string;
@@ -31,16 +33,16 @@ export class AiService {
   static async breakdownTask(objective: string): Promise<AiTaskDraft> {
     const cleanObjective = (objective || '').trim().slice(0, 500);
     if (!cleanObjective) {
-      throw new Error('Objective text is required to generate task breakdown');
+      throw new ValidationError('Objective text is required to generate task breakdown');
     }
 
     // Check if an external LLM API key exists (e.g. GEMINI_API_KEY)
-    const apiKey = process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY;
+    const geminiApiKey = process.env.GEMINI_API_KEY;
 
-    if (apiKey && process.env.GEMINI_API_KEY) {
+    if (geminiApiKey) {
       try {
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

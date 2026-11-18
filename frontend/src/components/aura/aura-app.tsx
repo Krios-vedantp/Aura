@@ -836,7 +836,7 @@ export function AuraApp({
               notify={notify}
             />
           )}
-          {page === "recovery" && <RecoveryQueuePage />}
+          {page === "recovery" && <RecoveryQueuePage notify={notify} />}
           {page === "settings" && (
             <SettingsPage
               notify={notify}
@@ -1119,11 +1119,13 @@ function MemberHome({
     ? Math.min(100, Math.max(0, Math.round(((displayCumulative - currentTier.min) / (nextTier.min - currentTier.min)) * 100)))
     : 100;
   const auraToNext = nextTier ? Math.max(0, nextTier.min - displayCumulative) : 0;
+  const currentHour = new Date().getHours();
+  const greeting = currentHour < 12 ? "Good morning" : currentHour < 18 ? "Good afternoon" : "Good evening";
 
   return (
     <>
       <Head
-        title={`Good morning, ${displayName}`}
+        title={`${greeting}, ${displayName}`}
         copy="Your progress is building something meaningful."
       />
 
@@ -1342,10 +1344,13 @@ function AdminHome({
     .filter((t: any) => t.assignments?.some((a: any) => a.status === "SUBMITTED"))
     .slice(0, 3);
 
+  const currentHour = new Date().getHours();
+  const adminGreeting = currentHour < 12 ? "Good morning" : currentHour < 18 ? "Good afternoon" : "Good evening";
+
   return (
     <>
       <Head
-        title={superadmin ? "Aura, at a glance" : "Good morning, Admin"}
+        title={superadmin ? "Aura, at a glance" : `${adminGreeting}, Admin`}
         copy="Here’s what needs attention across the team."
         action={
           <div className="flex gap-2">
@@ -1544,7 +1549,6 @@ function Tasks({
 
   const [filter, setFilter] = useState("All tasks");
   const [taskSearch, setTaskSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const filters = [
     "All tasks",
@@ -2998,7 +3002,7 @@ function LegacyWall({
                       </time>
                       <span className="inline-flex items-center gap-1 rounded-full bg-orange-100/90 px-2 py-0.5 text-[11px] font-bold text-orange-800 shadow-2xs">
                         <Sparkles className="h-3 w-3 text-orange-600" />
-                        +10 Aura
+                        +{k.amount ?? 10} Aura
                       </span>
                     </div>
                   </div>

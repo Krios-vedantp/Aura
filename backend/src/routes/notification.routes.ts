@@ -23,36 +23,6 @@ notificationRouter.get('/', requireAuth, async (req: Request, res: Response): Pr
 });
 
 /**
- * PUT /api/notifications/:id/read
- * Marks a single notification as read.
- */
-notificationRouter.put('/:id/read', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const session = req.session!;
-    await NotificationService.markAsRead(req.params.id as string, session.userId);
-    res.json({ success: true });
-  } catch (error) {
-    const { statusCode, ...body } = handleError(error) as any;
-    res.status(statusCode ?? 500).json({ success: false, ...body });
-  }
-});
-
-/**
- * PUT /api/notifications/read-all
- * Marks all notifications as read for the logged-in user.
- */
-notificationRouter.put('/read-all', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const session = req.session!;
-    await NotificationService.markAllAsRead(session.userId);
-    res.json({ success: true });
-  } catch (error) {
-    const { statusCode, ...body } = handleError(error) as any;
-    res.status(statusCode ?? 500).json({ success: false, ...body });
-  }
-});
-
-/**
  * GET /api/notifications/preferences
  * Returns notification preferences for the logged-in user.
  */
@@ -93,6 +63,36 @@ notificationRouter.delete('/preferences', requireAuth, async (req: Request, res:
   try {
     const session = req.session!;
     await NotificationPreferenceService.resetPreferences(session.userId);
+    res.json({ success: true });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * PUT /api/notifications/read-all
+ * Marks all notifications as read for the logged-in user.
+ */
+notificationRouter.put('/read-all', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const session = req.session!;
+    await NotificationService.markAllAsRead(session.userId);
+    res.json({ success: true });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * PUT /api/notifications/:id/read
+ * Marks a single notification as read.
+ */
+notificationRouter.put('/:id/read', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const session = req.session!;
+    await NotificationService.markAsRead(req.params.id as string, session.userId);
     res.json({ success: true });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;

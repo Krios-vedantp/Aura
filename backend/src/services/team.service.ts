@@ -213,7 +213,7 @@ export class TeamService {
       where: { id: teamId },
       data: {
         ...(data.name ? { name: data.name.trim() } : {}),
-        ...(data.description !== undefined ? { description: data.description.trim() } : {}),
+        ...(data.description != null ? { description: String(data.description).trim() } : {}),
       }
     });
   }
