@@ -9,6 +9,7 @@ import { getTeamsAction, getKudosAction } from "@/actions/team.actions";
 import { getUserNotificationsAction, getUserPreferencesAction } from "@/actions/notification.actions";
 import { getDeliverySummaryAction, getDeliveriesAction } from "@/actions/observability.actions";
 import { getActivityAction } from "@/actions/activity.actions";
+import { getDashboardMetricsAction } from "@/actions/analytics.actions";
 
 export default async function Home({
   searchParams,
@@ -64,6 +65,7 @@ export default async function Home({
     redemptionsSettled,
     deliverySummarySettled,
     deliveriesSettled,
+    dashboardMetricsSettled,
   ] = await Promise.allSettled([
     getUsersAction(),
     getAuraBalanceAction(),
@@ -80,6 +82,7 @@ export default async function Home({
     isAdmin ? getAllRedemptionsAction() : getUserRedemptionsAction(),
     isAdmin ? getDeliverySummaryAction() : Promise.resolve({ success: false, data: null }),
     isAdmin ? getDeliveriesAction({ page: 1, pageSize: 20 }) : Promise.resolve({ success: false, data: null }),
+    isAdmin ? getDashboardMetricsAction() : Promise.resolve(null),
   ]);
 
   const usersRes = usersSettled.status === "fulfilled" ? usersSettled.value : { success: false, data: [] };
@@ -138,6 +141,11 @@ export default async function Home({
     initialDeliveriesData = deliveriesSettled.value.data;
   }
 
+  let initialDashboardMetrics = null;
+  if (isAdmin && dashboardMetricsSettled.status === "fulfilled" && dashboardMetricsSettled.value) {
+    initialDashboardMetrics = dashboardMetricsSettled.value;
+  }
+
   return (
     <AuraApp
       initialRole={primaryRole}
@@ -155,6 +163,7 @@ export default async function Home({
       initialPreferences={initialPreferences}
       initialDeliverySummary={initialDeliverySummary}
       initialDeliveriesData={initialDeliveriesData}
+      initialDashboardMetrics={initialDashboardMetrics}
       initialLeaderboard={initialLeaderboard}
       sessionEmail={session!.email}
       initialTab={initialTab}

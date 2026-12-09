@@ -79,12 +79,14 @@ export class UserService {
 
   static async getUsers() {
     return await prisma.user.findMany({
+      where: { status: 'ACTIVE' },
       select: {
         id: true,
         employeeId: true,
         name: true,
         email: true,
         status: true,
+        createdAt: true,
         batch: { select: { name: true, year: true } },
         roles: { include: { role: true } },
         teamMembers: { include: { team: true } }

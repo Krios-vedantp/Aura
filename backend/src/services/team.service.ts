@@ -11,6 +11,7 @@ export class TeamService {
       include: {
         createdBy: { select: { id: true, name: true, email: true } },
         members: {
+          where: { user: { status: 'ACTIVE' } },
           include: {
             user: {
               select: { id: true, name: true, email: true, avatarUrl: true }
@@ -126,13 +127,16 @@ export class TeamService {
       throw new NotFoundError('Target team not found');
     }
 
-    // 2. Verify target user exists
+    // 2. Verify target user exists and is ACTIVE
     const targetUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true }
+      select: { id: true, name: true, email: true, status: true }
     });
     if (!targetUser) {
       throw new NotFoundError('User not found');
+    }
+    if (targetUser.status !== 'ACTIVE') {
+      throw new ValidationError('Cannot add an inactive or deactivated user to a team');
     }
 
     // 3. Enforce single-team constraint: check if user is already assigned to any team

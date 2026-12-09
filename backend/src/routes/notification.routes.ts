@@ -102,9 +102,9 @@ notificationRouter.put('/:id/read', requireAuth, async (req: Request, res: Respo
 
 /**
  * POST /api/notifications/jobs/streak-reminders
- * Admin trigger: run streak reminders job.
+ * SUPERADMIN trigger: run streak reminders job.
  */
-notificationRouter.post('/jobs/streak-reminders', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+notificationRouter.post('/jobs/streak-reminders', requireRole('SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
   try {
     const result = await NotificationService.processStreakRemindersJob();
     res.json({ success: true, data: result });
@@ -116,9 +116,9 @@ notificationRouter.post('/jobs/streak-reminders', requireRole('ADMIN', 'SUPERADM
 
 /**
  * POST /api/notifications/jobs/review-digest
- * Admin trigger: run pending reviews digest job.
+ * SUPERADMIN trigger: run pending reviews digest job.
  */
-notificationRouter.post('/jobs/review-digest', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+notificationRouter.post('/jobs/review-digest', requireRole('SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
   try {
     const result = await NotificationService.processPendingReviewsDigestJob();
     res.json({ success: true, data: result });

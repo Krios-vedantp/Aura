@@ -31,12 +31,16 @@ observabilityRouter.get('/deliveries', adminGuard, async (req: Request, res: Res
   try {
     const params: DeliveryQueryParams = {
       status: req.query.status as string | undefined,
-      type: req.query.type as string | undefined,
+      type: (req.query.type || req.query.notificationType) as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
       search: req.query.search as string | undefined,
       page: req.query.page ? Number(req.query.page) : undefined,
-      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      pageSize: req.query.pageSize
+        ? Number(req.query.pageSize)
+        : req.query.limit
+          ? Number(req.query.limit)
+          : undefined,
     };
     const result = await NotificationObservabilityService.getDeliveries(params);
     res.json({ success: true, data: result });

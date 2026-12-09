@@ -49,7 +49,7 @@ import { cn } from "@/lib/utils";
 import { Wall } from "@/components/aura/Wall";
 import { RecoveryQueuePage } from "@/components/aura/recovery-queue";
 import { logoutAction } from "@/actions/auth.actions";
-import { createUserAction, deleteUserAction } from "@/actions/user.actions";
+import { createUserAction, deleteUserAction, getUsersAction } from "@/actions/user.actions";
 import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction, getLeaderboardAction } from "@/actions/aura.actions";
 import { getActivityAction } from "@/actions/activity.actions";
 import { createTaskAction, submitTaskAction, reviewTaskAction, deleteTaskAction, updateAssignmentStatusAction } from "@/actions/task.actions";
@@ -179,6 +179,7 @@ export function AuraApp({
   initialPreferences = [],
   initialDeliverySummary = null,
   initialDeliveriesData = null,
+  initialDashboardMetrics = null,
   initialTab = "home",
   sessionRoles = [],
   initialLeaderboard = [],
@@ -200,19 +201,27 @@ export function AuraApp({
   initialPreferences?: any[];
   initialDeliverySummary?: any;
   initialDeliveriesData?: any;
+  initialDashboardMetrics?: any;
   initialTab?: string;
   sessionRoles?: string[];
   initialLeaderboard?: any[];
   sessionEmail?: string;
   initialActivity?: any[];
 }) {
-  if (initialUsers && initialUsers.length > 0) {
-    members = initialUsers.map((u: any) => u.name || u.email);
-  } else {
-    members = [];
-  }
+  const filterActiveUsers = (arr?: any[]) =>
+    (arr || []).filter((u: any) => !u.status || u.status === "ACTIVE");
 
-  const currentUser = initialUsers?.find((u) => u.email === userName) || null;
+  const [usersList, setUsersList] = useState<any[]>(() => filterActiveUsers(initialUsers));
+
+  useEffect(() => {
+    setUsersList(filterActiveUsers(initialUsers));
+  }, [initialUsers]);
+
+  members = usersList.map((u: any) => u.name || u.email);
+
+  const currentUser =
+    usersList.find((u) => (sessionEmail && u.email === sessionEmail) || u.email === userName || u.name === userName) ||
+    null;
 
   // Strict role binding to session JWT
   const role: Role = (initialRole as Role) || "Member";
@@ -285,6 +294,41 @@ export function AuraApp({
       console.error("Failed to refresh teams", e);
     }
   };
+
+  const refreshUsers = async () => {
+    try {
+      const res = await getUsersAction();
+      if (res.success && Array.isArray(res.data)) {
+        setUsersList(filterActiveUsers(res.data));
+      }
+    } catch (e) {
+      console.error("Failed to refresh users", e);
+    }
+  };
+
+  const [dashboardMetrics, setDashboardMetrics] = useState<any | null>(initialDashboardMetrics);
+
+  useEffect(() => {
+    if (initialDashboardMetrics) {
+      setDashboardMetrics(initialDashboardMetrics);
+    }
+  }, [initialDashboardMetrics]);
+
+  const refreshDashboardMetrics = async () => {
+    if (role === "Member") return;
+    try {
+      const data = await getDashboardMetricsAction();
+      if (data) setDashboardMetrics(data);
+    } catch (e) {
+      console.error("Failed to refresh dashboard metrics", e);
+    }
+  };
+
+  useEffect(() => {
+    if (page === "home" && role !== "Member") {
+      refreshDashboardMetrics();
+    }
+  }, [page, role]);
 
   // Leaderboard State with dynamic monthly sync
   const [leaderboard, setLeaderboard] = useState<any[]>(initialLeaderboard);
@@ -568,7 +612,7 @@ export function AuraApp({
                         ))}
 
                       {/* Matching Users/Members */}
-                      {initialUsers
+                      {usersList
                         ?.filter(
                           (u: any) =>
                             u.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -760,7 +804,10 @@ export function AuraApp({
                 openAward={() => setShowAwardAura(true)}
                 openCreateTask={() => setShowCreateTask(true)}
                 initialTasks={initialTasks}
-                topTeam={initialTeams?.[0]}
+                initialRedemptions={currentRedemptions}
+                users={usersList}
+                dashboardMetrics={dashboardMetrics}
+                topTeam={teams?.[0] || initialTeams?.[0]}
                 initialActivity={initialActivity}
               />
             ))}
@@ -777,10 +824,14 @@ export function AuraApp({
             <Members
               notify={notify}
               openAddUser={() => setShowAddUser(true)}
-              users={initialUsers}
+              users={usersList}
               currentUser={currentUser}
-
               role={role}
+              onUserDeleted={(deletedId) => {
+                setUsersList((prev) => prev.filter((u) => u.id !== deletedId));
+                refreshTeams();
+                refreshDashboardMetrics();
+              }}
               onSendKudos={(targetUser) => {
                 setSelectedKudosUser(targetUser);
                 setShowSendKudos(true);
@@ -789,7 +840,7 @@ export function AuraApp({
           )}
           {page === "leaderboard" && (
             <Leaderboard
-              users={initialUsers}
+              users={usersList}
               leaderboard={leaderboard}
               currentUserEmail={sessionEmail}
               currentUserName={userName}
@@ -825,7 +876,7 @@ export function AuraApp({
           {page === "tag" && (
             <TagTeams
               teams={teams}
-              users={initialUsers}
+              users={usersList}
               role={role}
               notify={notify}
               onTeamsUpdated={refreshTeams}
@@ -886,7 +937,7 @@ export function AuraApp({
             setShowAwardAura(false);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
         />
       )}
       {showAddUser && (
@@ -895,9 +946,10 @@ export function AuraApp({
           notify={notify}
           onSuccess={() => {
             setShowAddUser(false);
-            window.location.reload();
+            refreshUsers();
+            refreshDashboardMetrics();
           }}
-          teams={initialTeams}
+          teams={teams}
         />
       )}
       {showCreateTask && (
@@ -908,7 +960,7 @@ export function AuraApp({
             setShowCreateTask(false);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
         />
       )}
       {showAddProduct && (
@@ -933,7 +985,7 @@ export function AuraApp({
             setSelectedKudosUser(null);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
           preselectedUser={selectedKudosUser}
           currentUser={currentUser}
           isAdmin={role === "Admin" || role === "Superadmin"}
@@ -1322,6 +1374,9 @@ function AdminHome({
   openAward,
   openCreateTask,
   initialTasks,
+  initialRedemptions = [],
+  users = [],
+  dashboardMetrics = null,
   topTeam,
   initialActivity = [],
 }: {
@@ -1330,24 +1385,43 @@ function AdminHome({
   openAward: () => void;
   openCreateTask: () => void;
   initialTasks?: any[];
+  initialRedemptions?: any[];
+  users?: any[];
+  dashboardMetrics?: any;
   topTeam?: any;
   initialActivity?: any[];
 }) {
+  const allAssignments = (initialTasks || []).flatMap((t: any) => t.assignments || []);
+  const liveAwaitingReview = allAssignments.filter((a: any) => a.status === "SUBMITTED").length;
+  const liveCompleted = allAssignments.filter((a: any) => a.status === "COMPLETED").length;
+  const livePendingRedemptions = (initialRedemptions || []).filter((r: any) => r.status === "PENDING").length;
+  const liveTotalRedemptions = (initialRedemptions || []).length;
+
+  const teamMembersCount = dashboardMetrics?.teamMembers ?? users.length;
+  const awaitingReviewCount = dashboardMetrics?.awaitingReview ?? liveAwaitingReview;
+  const pendingRedemptionsCount = dashboardMetrics?.pendingRedemptions ?? livePendingRedemptions;
+  const pendingApprovalsCount = dashboardMetrics?.pendingApprovals ?? (awaitingReviewCount + pendingRedemptionsCount);
+  const completedCount = dashboardMetrics?.completedTasks ?? liveCompleted;
+  const totalRedemptionsCount = dashboardMetrics?.totalRedemptions ?? liveTotalRedemptions;
+  const auraIssuedCount = dashboardMetrics?.auraIssued ?? 0;
+  const auraRedeemedCount = dashboardMetrics?.auraRedeemed ?? 0;
+  const thisMonthAuraCount = dashboardMetrics?.thisMonthAura ?? 0;
+
   const stat = superadmin
     ? [
-        ["Team members", `${members.length || 0}`, Users],
-        ["Pending approvals", "3", Clock3],
-        ["Aura issued", "18,640", Sparkles],
-        ["Aura redeemed", "6,220", Gift],
-        ["This month", "4,860", Flame],
+        ["Team members", `${teamMembersCount}`, Users],
+        ["Pending approvals", `${pendingApprovalsCount}`, Clock3],
+        ["Aura issued", auraIssuedCount.toLocaleString(), Sparkles],
+        ["Aura redeemed", auraRedeemedCount.toLocaleString(), Gift],
+        ["This month", thisMonthAuraCount.toLocaleString(), Flame],
       ]
     : [
-      ["Pending approvals", "3", Clock3],
-      ["Awaiting review", "8", FileCheck2],
-      ["Team Aura", "4,860", Sparkles],
-      ["Completed", "42", CheckCircle2],
-      ["Redemptions", "5", Gift],
-    ];
+        ["Pending approvals", `${pendingRedemptionsCount}`, Clock3],
+        ["Awaiting review", `${awaitingReviewCount}`, FileCheck2],
+        ["Team Aura", thisMonthAuraCount.toLocaleString(), Sparkles],
+        ["Completed", `${completedCount}`, CheckCircle2],
+        ["Redemptions", `${totalRedemptionsCount}`, Gift],
+      ];
 
   const pendingSubmissions = (initialTasks || [])
     .filter((t: any) => t.assignments?.some((a: any) => a.status === "SUBMITTED"))
@@ -1481,6 +1555,8 @@ function TaskList({ open, initialTasks }: { open: (t: any) => void; initialTasks
   );
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 function formatRelativeTime(dateStr?: string) {
   if (!dateStr) return "Recently";
   try {
@@ -1493,7 +1569,7 @@ function formatRelativeTime(dateStr?: string) {
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
     if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
 
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return `${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}`;
   } catch {
     return "Recently";
   }
@@ -1535,7 +1611,7 @@ function Feed({ initialActivity = [] }: { initialActivity?: any[] }) {
                   <b className="text-zinc-900 font-semibold">{act.actor?.name || "Teammate"}</b>{" "}
                   {act.description}
                 </p>
-                <time className="block text-[11px] text-zinc-400 font-medium mt-0.5">
+                <time className="block text-[11px] text-zinc-400 font-medium mt-0.5" suppressHydrationWarning>
                   {formatRelativeTime(act.timestamp)}
                 </time>
               </div>
@@ -3046,12 +3122,11 @@ function LegacyWall({
                       <time
                         dateTime={k.createdAt ? new Date(k.createdAt).toISOString() : undefined}
                         className="text-[11px] font-medium text-zinc-500"
+                        suppressHydrationWarning
                       >
-                        {new Date(k.createdAt || Date.now()).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
+                        {k.createdAt
+                          ? `${SHORT_MONTHS[new Date(k.createdAt).getMonth()]} ${new Date(k.createdAt).getDate()}, ${new Date(k.createdAt).getFullYear()}`
+                          : "Recently"}
                       </time>
                       <span className="inline-flex items-center gap-1 rounded-full bg-orange-100/90 px-2 py-0.5 text-[11px] font-bold text-orange-800 shadow-2xs">
                         <Sparkles className="h-3 w-3 text-orange-600" />
@@ -3655,6 +3730,7 @@ function Members({
   currentUser,
   role = "Member",
   onSendKudos,
+  onUserDeleted,
 }: {
   notify: (s: string) => void;
   openAddUser: () => void;
@@ -3662,33 +3738,35 @@ function Members({
   currentUser?: any;
   role?: string;
   onSendKudos?: (user: any) => void;
+  onUserDeleted?: (userId: string) => void;
 }) {
-  const [memberList, setMemberList] = useState<any[]>(users && users.length > 0 ? users : []);
+  const filterActive = (list: any[]) => (list || []).filter((u: any) => !u.status || u.status === "ACTIVE");
+  const [memberList, setMemberList] = useState<any[]>(() => filterActive(users));
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const displayList = memberList;
+  const displayList = filterActive(memberList);
   const isAdmin = role === "Admin" || role === "Superadmin";
   const isSuperadmin = role === "Superadmin";
 
   // Keep local state in sync if parent re-renders with fresh users prop
   useEffect(() => {
-    if (users && users.length > 0) setMemberList(users);
+    setMemberList(filterActive(users));
   }, [users]);
 
   async function handleDelete(u: any) {
     const name = u.name || u.email;
-    if (!confirm(`Are you sure you want to delete "${name}"? They will be removed from all teams.`)) {
+    if (!confirm(`Are you sure you want to deactivate "${name}"? Their account will be set to INACTIVE and removed from all teams.`)) {
       return;
     }
     setDeletingId(u.id);
-    notify("Deleting member...");
+    notify("Deactivating member...");
     const res = await deleteUserAction(u.id);
     setDeletingId(null);
     if (res.success) {
-      // Remove from local list instantly — no full page reload needed
       setMemberList((prev) => prev.filter((m) => m.id !== u.id));
-      notify("Member deleted successfully!");
+      onUserDeleted?.(u.id);
+      notify("Member deactivated successfully!");
     } else {
-      notify((res as any).error || "Failed to delete member");
+      notify((res as any).error || "Failed to deactivate member");
     }
   }
 
@@ -3776,8 +3854,8 @@ function Members({
                 const name = u.name || u.email || "Member";
                 const roleName = u.roles?.map((r: any) => r.role?.name || r.name).join(", ") || (u.role || "Member");
                 const joinedDate = u.createdAt
-                  ? new Date(u.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
-                  : "Active";
+                  ? `${SHORT_MONTHS[new Date(u.createdAt).getMonth()]} ${new Date(u.createdAt).getDate()}, ${new Date(u.createdAt).getFullYear()}`
+                  : "—";
                 const targetIsAdmin = roleName.toUpperCase().includes("ADMIN");
                 const canDelete = isAdmin && u.id !== currentUser?.id && (isSuperadmin || !targetIsAdmin);
 
@@ -4295,7 +4373,7 @@ function SendKudosModal({
   const [auraAmount, setAuraAmount] = useState(10);
 
   const eligibleUsers = (users || []).filter(
-    (u) => u.id !== currentUser?.id && u.email !== currentUser?.email
+    (u) => (!u.status || u.status === "ACTIVE") && u.id !== currentUser?.id && u.email !== currentUser?.email
   );
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -4783,7 +4861,7 @@ function ManageTeamModal({
                 className="w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs font-medium text-zinc-800 focus:border-orange-500 focus:outline-none"
               >
                 <option value="">-- Choose member to add --</option>
-                {users?.map((u: any) => {
+                {users?.filter((u: any) => !u.status || u.status === "ACTIVE").map((u: any) => {
                   const assignedTeam = allTeams.find((t) => t.members?.some((m: any) => m.userId === u.id));
                   const inThisTeam = assignedTeam?.id === team.id;
                   const inOtherTeam = assignedTeam && assignedTeam.id !== team.id;
@@ -5343,8 +5421,11 @@ function EmailDeliveriesDashboard({
   }
 
   useEffect(() => {
-    loadData(1, statusFilter, typeFilter, search);
-  }, [statusFilter, typeFilter, pageSize]);
+    const timer = setTimeout(() => {
+      loadData(1, statusFilter, typeFilter, search);
+    }, search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [statusFilter, typeFilter, pageSize, search]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -5519,9 +5600,9 @@ function EmailDeliveriesDashboard({
                 )}
               >
                 {st === "ALL" ? "All" : st.charAt(0) + st.slice(1).toLowerCase()}
-                {summary && st !== "ALL" && (
+                {summary && (
                   <span className="ml-1.5 opacity-75 font-normal">
-                    ({(summary as any)[st.toLowerCase()] ?? 0})
+                    ({st === "ALL" ? (summary.total ?? 0) : ((summary as any)[st.toLowerCase()] ?? 0)})
                   </span>
                 )}
               </button>
@@ -6086,12 +6167,22 @@ function SettingsPage({
     { id: "AURA_AWARDED", label: "Aura Points Awarded", desc: "When leadership awards you discretionary Aura points" },
     { id: "STORE_FULFILLMENT", label: "Store Fulfillment", desc: "Updates about your store redemptions" },
     { id: "KUDOS_RECEIVED", label: "Kudos Received", desc: "When someone sends you Kudos" },
-    { id: "STREAK_REMINDER", label: "Streak Reminders", desc: "Reminders to maintain your weekly streak" },
   ];
 
-  if (role === "Admin" || role === "Superadmin") {
+  if (role === "Member") {
     notificationTypes.push(
-      { id: "ADMIN_REVIEW_DIGEST", label: "Review Digest", desc: "Daily digest of pending tasks requiring review" },
+      { id: "STREAK_REMINDER", label: "Personal Streak Alerts", desc: "Reminders sent to your inbox to maintain your weekly streak" }
+    );
+  }
+
+  if (role === "Superadmin") {
+    notificationTypes.push(
+      { id: "STREAK_REMINDER", label: "Personal Streak Alerts", desc: "Reminders to maintain your weekly streak" },
+      { id: "ADMIN_REVIEW_DIGEST", label: "Pending Review Summary", desc: "Daily summary of pending tasks requiring review" },
+      { id: "REDEMPTION_REQUESTED", label: "Store Redemption Requests", desc: "Alerts when members request reward redemptions from the store" }
+    );
+  } else if (role === "Admin") {
+    notificationTypes.push(
       { id: "REDEMPTION_REQUESTED", label: "Store Redemption Requests", desc: "Alerts when members request reward redemptions from the store" }
     );
   }

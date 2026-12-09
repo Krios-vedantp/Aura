@@ -77,9 +77,34 @@ export class AnalyticsService {
       chartData[day] += t.amount;
     });
 
-    // normalize chart data to percentages (0-100) for the UI bar chart
+    // Normalize chart data to percentages (0-100) for the UI bar chart
     const maxDayAura = Math.max(...chartData, 1);
     const normalizedChartData = chartData.map((val) => Math.round((val / maxDayAura) * 100));
+
+    // Real-time dashboard summary counts for Admin & Superadmin Home
+    const [
+      awaitingReview,
+      pendingRedemptions,
+      totalRedemptions,
+      issuedAgg,
+      redeemedAgg,
+    ] = await Promise.all([
+      prisma.taskAssignment.count({ where: { status: 'SUBMITTED' } }),
+      prisma.redemption.count({ where: { status: 'PENDING' } }),
+      prisma.redemption.count(),
+      prisma.auraTransaction.aggregate({
+        where: { amount: { gt: 0 } },
+        _sum: { amount: true },
+      }),
+      prisma.auraTransaction.aggregate({
+        where: { amount: { lt: 0 } },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const auraIssued = issuedAgg._sum.amount || 0;
+    const auraRedeemed = Math.abs(redeemedAgg._sum.amount || 0);
+    const thisMonthAura = monthlyTransactions.reduce((sum, t) => sum + t.amount, 0);
 
     return {
       activeMembers: `${activeUsers} / ${totalUsers}`,
@@ -87,6 +112,15 @@ export class AnalyticsService {
       averageAura: avgAura,
       mostActiveUser,
       monthlyChartData: normalizedChartData,
+      teamMembers: activeUsers,
+      awaitingReview,
+      pendingRedemptions,
+      pendingApprovals: awaitingReview + pendingRedemptions,
+      completedTasks: completedAssignments,
+      totalRedemptions,
+      auraIssued,
+      auraRedeemed,
+      thisMonthAura,
     };
   }
 

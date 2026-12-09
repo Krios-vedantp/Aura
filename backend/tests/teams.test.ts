@@ -79,6 +79,30 @@ test('TeamService: addMember, single-team rule enforcement, and removeMember', a
     // 4. Now testUser is available again and can join team2
     const member2 = await TeamService.addMember(team2.id, testUser.id, 'MEMBER');
     assert.equal(member2.userId, testUser.id);
+
+    // 5. Inactive user cannot be added to a team
+    const inactiveUser = await prisma.user.create({
+      data: {
+        employeeId: `EMP-INACTIVE-${Date.now()}`,
+        email: `inactive-member-${Date.now()}@kaiaura.local`,
+        name: 'Inactive Member',
+        status: 'INACTIVE',
+      },
+    });
+    try {
+      await assert.rejects(
+        async () => {
+          await TeamService.addMember(team1.id, inactiveUser.id, 'MEMBER');
+        },
+        (err: any) => {
+          assert.ok(err instanceof ValidationError, 'Must reject inactive user with ValidationError');
+          assert.match(err.message, /inactive or deactivated/i);
+          return true;
+        }
+      );
+    } finally {
+      await prisma.user.delete({ where: { id: inactiveUser.id } }).catch(() => {});
+    }
   } finally {
     // Clean up
     await TeamService.deleteTeam(team1.id).catch(() => {});
