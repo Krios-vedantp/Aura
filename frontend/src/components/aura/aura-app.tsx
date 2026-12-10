@@ -43,6 +43,7 @@ import {
   Lock,
   FileText,
   ShieldAlert,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -276,6 +277,8 @@ export function AuraApp({
   const [showSendKudos, setShowSendKudos] = useState(false);
   const [selectedKudosUser, setSelectedKudosUser] = useState<any | null>(null);
   const [showCreateTeam, setShowCreateTeam] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Tag Teams State with live reactive refresh
   const [teams, setTeams] = useState<any[]>(initialTeams);
@@ -376,10 +379,11 @@ export function AuraApp({
       if (event.key === "Escape") {
         setShowNotifDropdown(false);
         setShowSearchModal(false);
+        if (!isLoggingOut) setShowLogoutConfirm(false);
       }
     }
 
-    if (showNotifDropdown || showSearchModal) {
+    if (showNotifDropdown || showSearchModal || showLogoutConfirm) {
       document.addEventListener("mousedown", handleClickOutside);
       document.addEventListener("touchstart", handleClickOutside);
       document.addEventListener("keydown", handleKeyDown);
@@ -390,7 +394,7 @@ export function AuraApp({
       document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [showNotifDropdown, showSearchModal]);
+  }, [showNotifDropdown, showSearchModal, showLogoutConfirm, isLoggingOut]);
 
   // Dynamic Authoritative Aura Balance State
   const [auraBalance, setAuraBalance] = useState<number>(initialAuraBalance ?? 0);
@@ -774,7 +778,7 @@ export function AuraApp({
             </div>
 
             <button
-              onClick={() => logoutAction()}
+              onClick={() => setShowLogoutConfirm(true)}
               className="rounded-xl bg-zinc-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800"
             >
               Log out
@@ -1012,6 +1016,71 @@ export function AuraApp({
           }}
           role={role}
         />
+      )}
+      {showLogoutConfirm && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-zinc-900/40 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!isLoggingOut) setShowLogoutConfirm(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-orange-100 bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-600">
+                <LogOut className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h3 id="logout-confirm-title" className="text-base font-bold text-zinc-900">
+                  Log out of Aura?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                  You will need to sign in again to access your workspace.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={() => setShowLogoutConfirm(false)}
+                className="rounded-lg p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-50"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoggingOut}
+                onClick={() => setShowLogoutConfirm(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isLoggingOut}
+                onClick={async () => {
+                  setIsLoggingOut(true);
+                  try {
+                    await logoutAction();
+                  } catch {
+                    setIsLoggingOut(false);
+                  }
+                }}
+              >
+                {isLoggingOut ? "Logging out..." : "Log out"}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
       {toast && (
         <div className="fixed bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-full bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg">
