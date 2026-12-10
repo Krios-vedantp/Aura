@@ -315,3 +315,67 @@ The KAI Aura application is partitioned into two independent, standalone tiers:
   - `frontend/` can be deployed to Vercel, Netlify, or Cloudflare Pages.
   - `backend/` can be deployed to Railway, Render, Fly.io, or AWS ECS as a standard Node.js server with attached PostgreSQL and Redis.
 
+---
+
+## 24. Core Review Stabilization & Security Hardening (Fixes 1-6)
+
+### 1. User Profile Field-Level Access Control (Fix 1)
+- **Endpoint**: `GET /api/users/:id` via `UserService.getUserById`.
+- **Field-Level Isolation**:
+  - **Public Profile** (MEMBER viewing another user): Returns exclusively non-sensitive display fields: `id`, `name`, `avatarUrl`, `teams`.
+  - **Self / Administrative Profile** (MEMBER viewing self, or caller with `ADMIN` / `SUPERADMIN` role): Returns full account metadata including `email`, `employeeId`, `roles`, `status`, `createdAt`, `updatedAt`, `passwordChangedAt`.
+  - **Sensitive Secrets Prohibition**: Password hashes (`passwordHash`), reset tokens, and raw credentials are NEVER returned in any query or response DTO.
+- **Backend Authoritative**: Applied in the service and route layer with strict `:id` parameter validation.
+
+### 2. Safe Member Deactivation & Financial Ledger Preservation (Fix 3)
+- **Endpoint**: `DELETE /api/users/:id` via `UserService.deleteUser`.
+- **Replaced Hard Cascading Delete**: The previous destructive cascading deletion of historical transactions and records has been permanently replaced by a safe soft-delete workflow:
+  - Updates target user's status to `INACTIVE`.
+  - Sets `passwordChangedAt = new Date()`, immediately invalidating all active JWT session tokens via `requireAuth` middleware.
+  - Cancels pending password reset requests (`status = 'CANCELLED'`).
+  - Removes the user from active squads (`TeamMember`) to prevent orphaned team associations.
+  - Records an immutable `USER_DEACTIVATED` event in `AuditLog` preserving complete actor attribution.
+  - **100% Preserved Historical Ledger**: All `AuraTransaction`, `Task`, `TaskAssignment`, `TaskSubmission`, `TaskReview`, `Kudos`, `Redemption`, and `AuditLog` records remain intact for financial audit compliance.
+- **Authorization Invariants**:
+  - Self-deactivation is strictly rejected (`403 FORBIDDEN`).
+  - Admins cannot deactivate Superadmins or other Admins.
+  - System prevents deactivating the last active `SUPERADMIN`.
+
+### 3. Dedicated Aura Leaderboard Service (Fix 2)
+- **Endpoint**: `GET /api/aura/leaderboard` via `LeaderboardService.getLeaderboard`.
+- **Semantics & Aggregation**:
+  - Replaces raw transaction dumping with authoritative database-level SQL aggregation.
+  - Supports `timeframe: 'monthly' | 'all-time'` query options.
+  - Strictly aggregates positive earned Aura (`amount > 0`, e.g., task rewards, kudos bonuses, discretionary awards).
+  - Explicitly excludes store redemptions (`amount < 0`, `type: 'REDEMPTION'`) and spending from earned totals.
+  - Dynamic UTC calendar-month boundaries (`Date.UTC(year, month, 1)` to `Date.UTC(year, month + 1, 1)`).
+  - Deterministic sorting: `points DESC, name ASC, id ASC`.
+- **Privacy DTO**: Response contains only `rank`, `id`, `name`, `avatarUrl`, `points`, `timeframe`, and `period`. Zero email addresses or employee IDs.
+
+### 4. Verified Real Activity Feed (Fix 4)
+- **Endpoint**: `GET /api/aura/activity` via `ActivityService.getRecentActivity`.
+- **Real Event Aggregation**:
+  - Aggregates verified application events across:
+    - Peer Kudos (`Kudos` table) ➔ `KUDOS` event.
+    - Approved Task Reviews (`TaskReview` table with `status: 'APPROVED'`) ➔ `TASK_COMPLETED` event.
+    - Store Redemptions (`Redemption` table) ➔ `REDEMPTION` event.
+  - Merged and sorted chronologically descending by event timestamp (`createdAt`).
+  - Sanitized display metadata with zero email or internal identifier exposure.
+  - Replaces fake client mock strings (`"m active on Aura"`, `"Recently"`) with dynamic live event cards and relative time formatting.
+
+### 5. Concurrent Homepage Data Hydration (Fix 6)
+- **Path**: `frontend/src/app/page.tsx`.
+- **Waterfall Elimination**: Replaced 15 sequential blocking `await` calls with concurrent `Promise.allSettled([ ... ])`.
+- **Fault-Tolerant Fallbacks**: Failed or unauthenticated requests degrade gracefully to empty collections without blanking or crashing the homepage.
+- **Role-Gated Observability**: Admin-only metrics (`getAnalyticsOverviewAction`, `getAuditLogsAction`, `getDeliveryStatsAction`) execute conditionally only when the authenticated user possesses `ADMIN` or `SUPERADMIN` roles.
+
+### 6. Relational Persistent Kudos Reactions (Fix 5)
+- **Database Model**: `KudosReaction` in PostgreSQL schema with unique constraint `@@unique([kudosId, userId, emoji])`.
+- **Endpoint**: `POST /api/teams/kudos/:id/react` via `KudosService.toggleReaction`.
+- **Behavior**:
+  - Atomic toggle: If the reaction exists for `(kudosId, userId, emoji)`, it is removed; otherwise, it is created.
+  - Returns updated reaction counts map (`{ [emoji: string]: number }`) and user reaction array.
+  - Enriched `getRecentKudos` queries include persisted reaction summaries and caller selection states.
+  - Frontend `Wall.tsx` eliminates hardcoded baseline numbers (`r.base`) and uses optimistic UI updates with automatic rollback on network or authorization errors.
+
+

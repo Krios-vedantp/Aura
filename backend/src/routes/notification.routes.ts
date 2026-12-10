@@ -23,36 +23,6 @@ notificationRouter.get('/', requireAuth, async (req: Request, res: Response): Pr
 });
 
 /**
- * PUT /api/notifications/:id/read
- * Marks a single notification as read.
- */
-notificationRouter.put('/:id/read', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const session = req.session!;
-    await NotificationService.markAsRead(req.params.id as string, session.userId);
-    res.json({ success: true });
-  } catch (error) {
-    const { statusCode, ...body } = handleError(error) as any;
-    res.status(statusCode ?? 500).json({ success: false, ...body });
-  }
-});
-
-/**
- * PUT /api/notifications/read-all
- * Marks all notifications as read for the logged-in user.
- */
-notificationRouter.put('/read-all', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const session = req.session!;
-    await NotificationService.markAllAsRead(session.userId);
-    res.json({ success: true });
-  } catch (error) {
-    const { statusCode, ...body } = handleError(error) as any;
-    res.status(statusCode ?? 500).json({ success: false, ...body });
-  }
-});
-
-/**
  * GET /api/notifications/preferences
  * Returns notification preferences for the logged-in user.
  */
@@ -101,10 +71,40 @@ notificationRouter.delete('/preferences', requireAuth, async (req: Request, res:
 });
 
 /**
- * POST /api/notifications/jobs/streak-reminders
- * Admin trigger: run streak reminders job.
+ * PUT /api/notifications/read-all
+ * Marks all notifications as read for the logged-in user.
  */
-notificationRouter.post('/jobs/streak-reminders', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+notificationRouter.put('/read-all', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const session = req.session!;
+    await NotificationService.markAllAsRead(session.userId);
+    res.json({ success: true });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * PUT /api/notifications/:id/read
+ * Marks a single notification as read.
+ */
+notificationRouter.put('/:id/read', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const session = req.session!;
+    await NotificationService.markAsRead(req.params.id as string, session.userId);
+    res.json({ success: true });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * POST /api/notifications/jobs/streak-reminders
+ * SUPERADMIN trigger: run streak reminders job.
+ */
+notificationRouter.post('/jobs/streak-reminders', requireRole('SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
   try {
     const result = await NotificationService.processStreakRemindersJob();
     res.json({ success: true, data: result });
@@ -116,9 +116,9 @@ notificationRouter.post('/jobs/streak-reminders', requireRole('ADMIN', 'SUPERADM
 
 /**
  * POST /api/notifications/jobs/review-digest
- * Admin trigger: run pending reviews digest job.
+ * SUPERADMIN trigger: run pending reviews digest job.
  */
-notificationRouter.post('/jobs/review-digest', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+notificationRouter.post('/jobs/review-digest', requireRole('SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
   try {
     const result = await NotificationService.processPendingReviewsDigestJob();
     res.json({ success: true, data: result });

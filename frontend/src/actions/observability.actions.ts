@@ -20,12 +20,14 @@ export async function getDeliverySummaryAction() {
 }
 
 export async function getDeliveriesAction(params: DeliveryQueryParams = {}) {
-  const queryParams = {
+  const queryParams: Record<string, any> = {
     ...params,
-    limit: params.limit || params.pageSize || 10,
-    notificationType: params.notificationType || params.type,
+    pageSize: params.pageSize || params.limit || 20,
+    type: params.type || params.notificationType,
   };
-  return await apiClient.get('/observability/deliveries', queryParams as Record<string, any>);
+  delete queryParams.limit;
+  delete queryParams.notificationType;
+  return await apiClient.get('/observability/deliveries', queryParams);
 }
 
 export async function getDeliveryDetailAction(deliveryId: string) {

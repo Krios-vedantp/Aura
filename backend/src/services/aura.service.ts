@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { ValidationError, ApplicationError } from '../lib/errors';
 import { AuditService } from './audit.service';
+import { LeaderboardService, LeaderboardEntryDTO } from './leaderboard.service';
 
 /**
  * AuraService
@@ -103,4 +104,14 @@ export class AuraService {
       include: { user: { select: { name: true, email: true } } }
     });
   }
+
+  /**
+   * Calculates the leaderboard ranking across all active users.
+   * Delegates to LeaderboardService to support both monthly and all-time timeframes,
+   * deterministic tie-breaking, and privacy-safe DTO outputs.
+   */
+  static async getLeaderboard(month?: number, year?: number, timeframe: 'monthly' | 'all-time' = 'monthly'): Promise<LeaderboardEntryDTO[]> {
+    return await LeaderboardService.getLeaderboard({ month, year, timeframe });
+  }
+
 }

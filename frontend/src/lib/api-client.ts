@@ -6,6 +6,9 @@
 
 function getApiBaseUrl(): string {
   if (typeof window === 'undefined') {
+    if (!process.env.API_URL && !process.env.NEXT_PUBLIC_API_URL && process.env.NODE_ENV === 'production') {
+      console.warn('[api-client] WARNING: Neither API_URL nor NEXT_PUBLIC_API_URL is configured.');
+    }
     return process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4100/api';
   }
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4100/api';
@@ -88,8 +91,8 @@ export async function apiRequest<T = any>(
     if (!response.ok) {
       return {
         success: false,
-        error: responseData?.error || `Request failed with status ${response.status}`,
-        code: responseData?.code || 'API_ERROR',
+        error: (typeof responseData === 'object' ? responseData?.error : responseData) || `Request failed with status ${response.status}`,
+        code: (typeof responseData === 'object' ? responseData?.code : undefined) || 'API_ERROR',
       };
     }
 

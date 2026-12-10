@@ -18,7 +18,7 @@ export class AuthService {
       include: { roles: { include: { role: true } } }
     });
 
-    if (!user || !user.passwordHash) {
+    if (!user || !user.passwordHash || user.status !== 'ACTIVE') {
       throw new AuthenticationError('Invalid credentials');
     }
 
@@ -26,10 +26,6 @@ export class AuthService {
     
     if (!isValid) {
       throw new AuthenticationError('Invalid credentials');
-    }
-
-    if (user.status !== 'ACTIVE') {
-      throw new AuthenticationError('Account is inactive');
     }
 
     const roles = user.roles.map(r => r.role.name);

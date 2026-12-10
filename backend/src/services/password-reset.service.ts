@@ -424,7 +424,7 @@ export class PasswordResetService {
         await prisma.passwordResetRequest.update({
           where: { id: request.id },
           data: { status: 'EXPIRED' },
-        }).catch(() => {});
+        }).catch((err) => console.warn('[PasswordReset] Failed to mark token expired:', err?.message));
       }
       return {
         valid: false,

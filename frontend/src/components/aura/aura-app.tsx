@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   Award,
@@ -34,6 +34,9 @@ import {
   Mail,
   RotateCcw,
   AlertCircle,
+  AlertTriangle,
+  Pencil,
+  Trash2,
   ChevronLeft,
   Eye,
   RefreshCw,
@@ -46,11 +49,20 @@ import { cn } from "@/lib/utils";
 import { Wall } from "@/components/aura/Wall";
 import { RecoveryQueuePage } from "@/components/aura/recovery-queue";
 import { logoutAction } from "@/actions/auth.actions";
-import { createUserAction } from "@/actions/user.actions";
-import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction } from "@/actions/aura.actions";
+import { createUserAction, deleteUserAction, getUsersAction } from "@/actions/user.actions";
+import { awardAuraAction, getAuraBalanceAction, getCumulativeAuraAction, getLeaderboardAction } from "@/actions/aura.actions";
+import { getActivityAction } from "@/actions/activity.actions";
 import { createTaskAction, submitTaskAction, reviewTaskAction, deleteTaskAction, updateAssignmentStatusAction } from "@/actions/task.actions";
 import { createStoreItemAction, redeemStoreItemAction, fulfillRedemptionAction } from "@/actions/store.actions";
-import { createTeamAction, sendKudosAction } from "@/actions/team.actions";
+import {
+  createTeamAction,
+  updateTeamAction,
+  deleteTeamAction,
+  addTeamMemberAction,
+  removeTeamMemberAction,
+  getTeamsAction,
+  sendKudosAction,
+} from "@/actions/team.actions";
 import {
   markNotificationAsReadAction,
   markAllNotificationsAsReadAction,
@@ -167,8 +179,12 @@ export function AuraApp({
   initialPreferences = [],
   initialDeliverySummary = null,
   initialDeliveriesData = null,
+  initialDashboardMetrics = null,
   initialTab = "home",
   sessionRoles = [],
+  initialLeaderboard = [],
+  sessionEmail = "",
+  initialActivity = [],
 }: {
   initialRole?: string;
   userName?: string;
@@ -185,16 +201,27 @@ export function AuraApp({
   initialPreferences?: any[];
   initialDeliverySummary?: any;
   initialDeliveriesData?: any;
+  initialDashboardMetrics?: any;
   initialTab?: string;
   sessionRoles?: string[];
+  initialLeaderboard?: any[];
+  sessionEmail?: string;
+  initialActivity?: any[];
 }) {
-  if (initialUsers && initialUsers.length > 0) {
-    members = initialUsers.map((u: any) => u.name || u.email);
-  } else {
-    members = [];
-  }
+  const filterActiveUsers = (arr?: any[]) =>
+    (arr || []).filter((u: any) => !u.status || u.status === "ACTIVE");
 
-  const currentUser = initialUsers?.find((u) => u.email === userName) || null;
+  const [usersList, setUsersList] = useState<any[]>(() => filterActiveUsers(initialUsers));
+
+  useEffect(() => {
+    setUsersList(filterActiveUsers(initialUsers));
+  }, [initialUsers]);
+
+  members = usersList.map((u: any) => u.name || u.email);
+
+  const currentUser =
+    usersList.find((u) => (sessionEmail && u.email === sessionEmail) || u.email === userName || u.name === userName) ||
+    null;
 
   // Strict role binding to session JWT
   const role: Role = (initialRole as Role) || "Member";
@@ -247,7 +274,80 @@ export function AuraApp({
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [showSendKudos, setShowSendKudos] = useState(false);
+  const [selectedKudosUser, setSelectedKudosUser] = useState<any | null>(null);
   const [showCreateTeam, setShowCreateTeam] = useState(false);
+
+  // Tag Teams State with live reactive refresh
+  const [teams, setTeams] = useState<any[]>(initialTeams);
+
+  useEffect(() => {
+    if (initialTeams) setTeams(initialTeams);
+  }, [initialTeams]);
+
+  const refreshTeams = async () => {
+    try {
+      const res = await getTeamsAction();
+      if (res.success && Array.isArray(res.data)) {
+        setTeams(res.data);
+      }
+    } catch (e) {
+      console.error("Failed to refresh teams", e);
+    }
+  };
+
+  const refreshUsers = async () => {
+    try {
+      const res = await getUsersAction();
+      if (res.success && Array.isArray(res.data)) {
+        setUsersList(filterActiveUsers(res.data));
+      }
+    } catch (e) {
+      console.error("Failed to refresh users", e);
+    }
+  };
+
+  const [dashboardMetrics, setDashboardMetrics] = useState<any | null>(initialDashboardMetrics);
+
+  useEffect(() => {
+    if (initialDashboardMetrics) {
+      setDashboardMetrics(initialDashboardMetrics);
+    }
+  }, [initialDashboardMetrics]);
+
+  const refreshDashboardMetrics = async () => {
+    if (role === "Member") return;
+    try {
+      const data = await getDashboardMetricsAction();
+      if (data) setDashboardMetrics(data);
+    } catch (e) {
+      console.error("Failed to refresh dashboard metrics", e);
+    }
+  };
+
+  useEffect(() => {
+    if (page === "home" && role !== "Member") {
+      refreshDashboardMetrics();
+    }
+  }, [page, role]);
+
+  // Leaderboard State with dynamic monthly sync
+  const [leaderboard, setLeaderboard] = useState<any[]>(initialLeaderboard);
+
+  useEffect(() => {
+    if (initialLeaderboard && initialLeaderboard.length > 0) {
+      setLeaderboard(initialLeaderboard);
+    }
+  }, [initialLeaderboard]);
+
+  useEffect(() => {
+    if (page === "leaderboard") {
+      getLeaderboardAction().then((res) => {
+        if (res?.success && Array.isArray(res.data)) {
+          setLeaderboard(res.data);
+        }
+      });
+    }
+  }, [page]);
 
   // Notifications & Global Search state
   const [notifications, setNotifications] = useState<any[]>(initialNotifications);
@@ -255,6 +355,42 @@ export function AuraApp({
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+
+  // Click-away / outside click dismissal refs
+  const notifRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  // Dismiss dropdowns when clicking outside or pressing Escape (Light Dismiss / Click-Away Listener)
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node;
+      if (notifRef.current && !notifRef.current.contains(target)) {
+        setShowNotifDropdown(false);
+      }
+      if (searchRef.current && !searchRef.current.contains(target)) {
+        setShowSearchModal(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setShowNotifDropdown(false);
+        setShowSearchModal(false);
+      }
+    }
+
+    if (showNotifDropdown || showSearchModal) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("touchstart", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+    }
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showNotifDropdown, showSearchModal]);
 
   // Dynamic Authoritative Aura Balance State
   const [auraBalance, setAuraBalance] = useState<number>(initialAuraBalance ?? 0);
@@ -390,7 +526,7 @@ export function AuraApp({
       {/* Main Container */}
       <div className={cn("transition-all duration-300", isSidebarOpen ? "lg:pl-64" : "lg:pl-20")}>
         {/* Top Header */}
-        <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/85 px-5 backdrop-blur sm:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-zinc-200 bg-white/95 px-4 backdrop-blur-md sm:px-8">
           <div className="lg:hidden">
             <Brand />
           </div>
@@ -399,7 +535,7 @@ export function AuraApp({
 
 
             {/* Interactive Search Bar */}
-            <div className="relative hidden sm:block">
+            <div ref={searchRef} className="relative hidden sm:block">
               <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-600 transition focus-within:border-orange-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-orange-100">
                 <Search className="h-4 w-4 text-zinc-400" />
                 <input
@@ -419,12 +555,7 @@ export function AuraApp({
 
               {/* Instant Search Results Dropdown */}
               {showSearchModal && searchQuery.trim().length > 0 && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setShowSearchModal(false)}
-                  />
-                  <div className="absolute right-0 top-12 z-40 w-96 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl">
+                <div className="absolute right-0 top-12 z-40 w-96 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl">
                     <div className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Search Results for &ldquo;{searchQuery}&rdquo;
                     </div>
@@ -481,7 +612,7 @@ export function AuraApp({
                         ))}
 
                       {/* Matching Users/Members */}
-                      {initialUsers
+                      {usersList
                         ?.filter(
                           (u: any) =>
                             u.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -514,16 +645,17 @@ export function AuraApp({
                         )}
                     </div>
                   </div>
-                </>
               )}
             </div>
 
             {/* Interactive Notification Bell */}
-            <div className="relative">
+            <div ref={notifRef} className="relative">
               <button
-                onClick={() => setShowNotifDropdown(!showNotifDropdown)}
+                onClick={() => setShowNotifDropdown((prev) => !prev)}
                 className="relative rounded-xl p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 focus:outline-none"
                 title="Notifications"
+                aria-expanded={showNotifDropdown}
+                aria-haspopup="true"
               >
                 <Bell className="h-5 w-5" />
                 {notifications.filter((n) => !n.readAt).length > 0 && (
@@ -535,12 +667,7 @@ export function AuraApp({
 
               {/* Notification Dropdown Panel */}
               {showNotifDropdown && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setShowNotifDropdown(false)}
-                  />
-                  <div className="absolute right-0 top-12 z-40 w-80 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl sm:w-96">
+                <div className="fixed inset-x-3 top-16 z-50 max-h-[80vh] overflow-hidden rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:max-h-none sm:w-96">
                     <div className="mb-3 flex items-center justify-between border-b border-zinc-100 pb-2">
                       <div className="flex items-center gap-2">
                         <BellRing className="h-4 w-4 text-orange-600" />
@@ -612,7 +739,6 @@ export function AuraApp({
                       )}
                     </div>
                   </div>
-                </>
               )}
             </div>
 
@@ -669,6 +795,7 @@ export function AuraApp({
                 initialTasks={initialTasks}
                 userName={userName}
                 topTeam={initialTeams?.[0]}
+                initialActivity={initialActivity}
               />
             ) : (
               <AdminHome
@@ -677,7 +804,11 @@ export function AuraApp({
                 openAward={() => setShowAwardAura(true)}
                 openCreateTask={() => setShowCreateTask(true)}
                 initialTasks={initialTasks}
-                topTeam={initialTeams?.[0]}
+                initialRedemptions={currentRedemptions}
+                users={usersList}
+                dashboardMetrics={dashboardMetrics}
+                topTeam={teams?.[0] || initialTeams?.[0]}
+                initialActivity={initialActivity}
               />
             ))}
           {page === "tasks" && (
@@ -690,14 +821,39 @@ export function AuraApp({
           )}
           {page === "reviews" && <Reviews notify={notify} initialTasks={initialTasks} />}
           {page === "members" && (
-            <Members notify={notify} openAddUser={() => setShowAddUser(true)} users={initialUsers} />
+            <Members
+              notify={notify}
+              openAddUser={() => setShowAddUser(true)}
+              users={usersList}
+              currentUser={currentUser}
+              role={role}
+              onUserDeleted={(deletedId) => {
+                setUsersList((prev) => prev.filter((u) => u.id !== deletedId));
+                refreshTeams();
+                refreshDashboardMetrics();
+              }}
+              onSendKudos={(targetUser) => {
+                setSelectedKudosUser(targetUser);
+                setShowSendKudos(true);
+              }}
+            />
           )}
-          {page === "leaderboard" && <Leaderboard users={initialUsers} />}
+          {page === "leaderboard" && (
+            <Leaderboard
+              users={usersList}
+              leaderboard={leaderboard}
+              currentUserEmail={sessionEmail}
+              currentUserName={userName}
+            />
+          )}
           {page === "wall" && (
             <Wall
               notify={notify}
               kudos={initialKudos}
-              openSendKudos={() => setShowSendKudos(true)}
+              openSendKudos={() => {
+                setSelectedKudosUser(null);
+                setShowSendKudos(true);
+              }}
               initialTasks={initialTasks}
             />
           )}
@@ -719,7 +875,11 @@ export function AuraApp({
           {page === "profile" && <Profile userName={userName} balance={auraBalance} cumulativeAura={cumulativeAura} />}
           {page === "tag" && (
             <TagTeams
-              teams={initialTeams}
+              teams={teams}
+              users={usersList}
+              role={role}
+              notify={notify}
+              onTeamsUpdated={refreshTeams}
               openCreateTeam={() => setShowCreateTeam(true)}
             />
           )}
@@ -732,7 +892,7 @@ export function AuraApp({
               notify={notify}
             />
           )}
-          {page === "recovery" && <RecoveryQueuePage />}
+          {page === "recovery" && <RecoveryQueuePage notify={notify} />}
           {page === "settings" && (
             <SettingsPage
               notify={notify}
@@ -777,7 +937,7 @@ export function AuraApp({
             setShowAwardAura(false);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
         />
       )}
       {showAddUser && (
@@ -786,9 +946,10 @@ export function AuraApp({
           notify={notify}
           onSuccess={() => {
             setShowAddUser(false);
-            window.location.reload();
+            refreshUsers();
+            refreshDashboardMetrics();
           }}
-          teams={initialTeams}
+          teams={teams}
         />
       )}
       {showCreateTask && (
@@ -799,7 +960,7 @@ export function AuraApp({
             setShowCreateTask(false);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
         />
       )}
       {showAddProduct && (
@@ -814,13 +975,20 @@ export function AuraApp({
       )}
       {showSendKudos && (
         <SendKudosModal
-          close={() => setShowSendKudos(false)}
+          close={() => {
+            setShowSendKudos(false);
+            setSelectedKudosUser(null);
+          }}
           notify={notify}
           onSuccess={() => {
             setShowSendKudos(false);
+            setSelectedKudosUser(null);
             window.location.reload();
           }}
-          users={initialUsers}
+          users={usersList}
+          preselectedUser={selectedKudosUser}
+          currentUser={currentUser}
+          isAdmin={role === "Admin" || role === "Superadmin"}
         />
       )}
       {showCreateTeam && (
@@ -977,6 +1145,7 @@ function MemberHome({
   initialTasks,
   userName,
   topTeam,
+  initialActivity = [],
 }: {
   go: (p: Page) => void;
   open: (t: any) => void;
@@ -986,6 +1155,7 @@ function MemberHome({
   initialTasks?: any[];
   userName?: string;
   topTeam?: any;
+  initialActivity?: any[];
 }) {
   const displayName = (() => {
     // Prefer the full name from the user record (e.g. "Aarav Sharma" → "Aarav")
@@ -1008,23 +1178,25 @@ function MemberHome({
     ? Math.min(100, Math.max(0, Math.round(((displayCumulative - currentTier.min) / (nextTier.min - currentTier.min)) * 100)))
     : 100;
   const auraToNext = nextTier ? Math.max(0, nextTier.min - displayCumulative) : 0;
+  const currentHour = new Date().getHours();
+  const greeting = currentHour < 12 ? "Good morning" : currentHour < 18 ? "Good afternoon" : "Good evening";
 
   return (
     <>
       <Head
-        title={`Good morning, ${displayName}`}
+        title={`${greeting}, ${displayName}`}
         copy="Your progress is building something meaningful."
       />
 
       {/* INNOVATIVE TOP-LOCATION AURA BALANCE SHOWCASE */}
-      <div className="relative mb-8 overflow-hidden rounded-3xl border border-amber-200/80 bg-gradient-to-br from-amber-500 via-orange-600 to-amber-700 p-6 text-white shadow-[0_20px_50px_rgba(234,88,12,0.28)] sm:p-9">
+      <div className="relative mb-6 sm:mb-8 overflow-hidden rounded-3xl border border-amber-200/80 bg-gradient-to-br from-amber-500 via-orange-600 to-amber-700 p-4 sm:p-7 lg:p-9 text-white shadow-[0_20px_50px_rgba(234,88,12,0.28)]">
         {/* Dynamic ambient glowing aura backgrounds */}
         <div className="pointer-events-none absolute -left-12 -top-12 h-64 w-64 rounded-full bg-amber-300/25 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 -right-16 h-72 w-72 rounded-full bg-orange-400/30 blur-3xl" />
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.18),transparent_65%)]" />
 
         {/* Top Header inside balance card: Batch & Live Status */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-5">
+        <div className="relative z-1 flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-4 sm:pb-5">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-white/20 text-sm font-black tracking-wider text-white shadow-inner backdrop-blur-md">
               {batch.initials}
@@ -1048,7 +1220,7 @@ function MemberHome({
         </div>
 
         {/* Main Balance Hero & Gamified Power Tier */}
-        <div className="relative z-10 mt-7 grid gap-8 lg:grid-cols-[1.2fr_.8fr] lg:items-center">
+        <div className="relative z-1 mt-5 sm:mt-7 grid gap-5 sm:gap-8 lg:grid-cols-[1.2fr_.8fr] lg:items-center">
           <div>
             <div className="flex items-center gap-2">
               <span className="inline-block text-xs font-extrabold uppercase tracking-[0.2em] text-amber-200">
@@ -1061,7 +1233,7 @@ function MemberHome({
 
             {/* Eye-catching glowing cumulative number display */}
             <div className="mt-3 flex items-baseline gap-3">
-              <span className="text-6xl font-black tracking-tight text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.25)] sm:text-7xl lg:text-8xl">
+              <span className="text-4xl sm:text-6xl lg:text-8xl font-black tracking-tight text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.25)]">
                 ✨ {displayCumulative.toLocaleString()}
               </span>
             </div>
@@ -1102,47 +1274,47 @@ function MemberHome({
           </div>
 
           {/* Gamified Tier Card with Circular Cosmic Badge */}
-          <div className="relative overflow-hidden rounded-2xl border border-white/25 bg-white/15 p-5 sm:p-6 shadow-inner backdrop-blur-lg">
+          <div className="relative overflow-hidden rounded-2xl border border-white/25 bg-white/15 p-4 sm:p-6 shadow-inner backdrop-blur-lg">
             {/* Ambient Cosmic Aura Glow in background */}
             <div className="pointer-events-none absolute -left-8 -top-8 h-48 w-48 rounded-full bg-amber-400/25 blur-2xl" />
 
-            <div className="relative z-10 flex items-start justify-between gap-4">
+            <div className="relative z-1 flex items-center sm:items-end justify-between gap-3 sm:gap-4">
               {/* Enlarged Badge covering the left corner + Label aligned at the bottom */}
-              <div className="flex items-end gap-4 sm:gap-5">
-                <div className="relative h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 flex-shrink-0 transition-transform duration-300 hover:scale-105">
+              <div className="flex items-center sm:items-end gap-3 sm:gap-5 min-w-0">
+                <div className="relative h-20 w-20 sm:h-36 sm:w-36 md:h-40 md:w-40 flex-shrink-0 transition-transform duration-300 hover:scale-105">
                   <img
                     src={currentTier.badgeUrl}
                     alt={currentTier.name}
                     className="h-full w-full object-contain drop-shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
                   />
                 </div>
-                <div className="pb-1 sm:pb-2">
-                  <p className="text-[11px] sm:text-xs font-extrabold tracking-wider text-amber-200 uppercase">
+                <div className="min-w-0 pb-0.5 sm:pb-2">
+                  <p className="text-[10px] sm:text-xs font-extrabold tracking-wider text-amber-200 uppercase truncate">
                     CURRENT TIER · LEVEL {currentTier.level}
                   </p>
-                  <p className="text-xl sm:text-2xl font-black text-white tracking-tight leading-tight">
+                  <p className="text-lg sm:text-2xl font-black text-white tracking-tight leading-tight truncate">
                     {currentTier.name}
                   </p>
                 </div>
               </div>
-              <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-extrabold text-white shadow-sm backdrop-blur-sm">
+              <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm backdrop-blur-sm">
                 {progressPercent}%
               </span>
             </div>
 
             {/* Glowing Progress Bar */}
-            <div className="mt-5">
-              <div className="flex justify-between text-xs font-medium text-amber-100">
+            <div className="mt-4 sm:mt-5">
+              <div className="flex justify-between text-[11px] sm:text-xs font-medium text-amber-100">
                 <span>{displayCumulative.toLocaleString()} Aura</span>
                 <span>{nextTier ? `${nextTier.min.toLocaleString()} Aura` : "Max Tier (200k+)"}</span>
               </div>
-              <div className="mt-2 h-3.5 w-full overflow-hidden rounded-full bg-black/20 p-0.5">
+              <div className="mt-1.5 sm:mt-2 h-3 sm:h-3.5 w-full overflow-hidden rounded-full bg-black/20 p-0.5">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-300 to-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-all duration-700"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
-              <p className="mt-2.5 text-xs text-amber-100/90 font-medium">
+              <p className="mt-2 text-[11px] sm:text-xs text-amber-100/90 font-medium">
                 {nextTier
                   ? `⚡ Only ${auraToNext.toLocaleString()} Aura needed to unlock Level ${nextTier.level} · ${nextTier.name}!`
                   : "🌟 Maximum Tier reached! You are a Universal Icon."}
@@ -1154,7 +1326,7 @@ function MemberHome({
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_.8fr]">
         <div className="space-y-6">
           <TaskList open={open} initialTasks={initialTasks} />
-          <Feed />
+          <Feed initialActivity={initialActivity} />
         </div>
         <div className="space-y-6">
           <TagCard topTeam={topTeam} />
@@ -1202,39 +1374,66 @@ function AdminHome({
   openAward,
   openCreateTask,
   initialTasks,
+  initialRedemptions = [],
+  users = [],
+  dashboardMetrics = null,
   topTeam,
+  initialActivity = [],
 }: {
   superadmin: boolean;
   go: (p: Page) => void;
   openAward: () => void;
   openCreateTask: () => void;
   initialTasks?: any[];
+  initialRedemptions?: any[];
+  users?: any[];
+  dashboardMetrics?: any;
   topTeam?: any;
+  initialActivity?: any[];
 }) {
+  const allAssignments = (initialTasks || []).flatMap((t: any) => t.assignments || []);
+  const liveAwaitingReview = allAssignments.filter((a: any) => a.status === "SUBMITTED").length;
+  const liveCompleted = allAssignments.filter((a: any) => a.status === "COMPLETED").length;
+  const livePendingRedemptions = (initialRedemptions || []).filter((r: any) => r.status === "PENDING").length;
+  const liveTotalRedemptions = (initialRedemptions || []).length;
+
+  const teamMembersCount = dashboardMetrics?.teamMembers ?? users.length;
+  const awaitingReviewCount = dashboardMetrics?.awaitingReview ?? liveAwaitingReview;
+  const pendingRedemptionsCount = dashboardMetrics?.pendingRedemptions ?? livePendingRedemptions;
+  const pendingApprovalsCount = dashboardMetrics?.pendingApprovals ?? (awaitingReviewCount + pendingRedemptionsCount);
+  const completedCount = dashboardMetrics?.completedTasks ?? liveCompleted;
+  const totalRedemptionsCount = dashboardMetrics?.totalRedemptions ?? liveTotalRedemptions;
+  const auraIssuedCount = dashboardMetrics?.auraIssued ?? 0;
+  const auraRedeemedCount = dashboardMetrics?.auraRedeemed ?? 0;
+  const thisMonthAuraCount = dashboardMetrics?.thisMonthAura ?? 0;
+
   const stat = superadmin
     ? [
-        ["Team members", `${members.length || 0}`, Users],
-        ["Pending approvals", "3", Clock3],
-        ["Aura issued", "18,640", Sparkles],
-        ["Aura redeemed", "6,220", Gift],
-        ["This month", "4,860", Flame],
+        ["Team members", `${teamMembersCount}`, Users],
+        ["Pending approvals", `${pendingApprovalsCount}`, Clock3],
+        ["Aura issued", auraIssuedCount.toLocaleString(), Sparkles],
+        ["Aura redeemed", auraRedeemedCount.toLocaleString(), Gift],
+        ["This month", thisMonthAuraCount.toLocaleString(), Flame],
       ]
     : [
-      ["Pending approvals", "3", Clock3],
-      ["Awaiting review", "8", FileCheck2],
-      ["Team Aura", "4,860", Sparkles],
-      ["Completed", "42", CheckCircle2],
-      ["Redemptions", "5", Gift],
-    ];
+        ["Pending approvals", `${pendingRedemptionsCount}`, Clock3],
+        ["Awaiting review", `${awaitingReviewCount}`, FileCheck2],
+        ["Team Aura", thisMonthAuraCount.toLocaleString(), Sparkles],
+        ["Completed", `${completedCount}`, CheckCircle2],
+        ["Redemptions", `${totalRedemptionsCount}`, Gift],
+      ];
 
   const pendingSubmissions = (initialTasks || [])
     .filter((t: any) => t.assignments?.some((a: any) => a.status === "SUBMITTED"))
     .slice(0, 3);
 
+  const currentHour = new Date().getHours();
+  const adminGreeting = currentHour < 12 ? "Good morning" : currentHour < 18 ? "Good afternoon" : "Good evening";
+
   return (
     <>
       <Head
-        title={superadmin ? "Aura, at a glance" : "Good morning, Admin"}
+        title={superadmin ? "Aura, at a glance" : `${adminGreeting}, Admin`}
         copy="Here’s what needs attention across the team."
         action={
           <div className="flex gap-2">
@@ -1282,7 +1481,7 @@ function AdminHome({
         </Card>
         <div className="space-y-6">
           <TagCard topTeam={topTeam} />
-          <Feed />
+          <Feed initialActivity={initialActivity} />
         </div>
       </div>
     </>
@@ -1356,23 +1555,69 @@ function TaskList({ open, initialTasks }: { open: (t: any) => void; initialTasks
   );
 }
 
-function Feed() {
-  const displayFeed = members.slice(0, 3);
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatRelativeTime(dateStr?: string) {
+  if (!dateStr) return "Recently";
+  try {
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+    if (diffSec < 60) return "Just now";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+
+    return `${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}`;
+  } catch {
+    return "Recently";
+  }
+}
+
+function Feed({ initialActivity = [] }: { initialActivity?: any[] }) {
+  const [activities, setActivities] = useState<any[]>(initialActivity);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (initialActivity && initialActivity.length > 0) {
+      setActivities(initialActivity);
+    } else {
+      setLoading(true);
+      getActivityAction(5)
+        .then((res) => {
+          if (res.success && Array.isArray(res.data)) {
+            setActivities(res.data);
+          }
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [initialActivity]);
+
   return (
     <Card className="p-5">
-      <b>Recent Aura Wall activity</b>
-      {displayFeed.length === 0 ? (
+      <b className="text-zinc-900">Recent workspace activity</b>
+      {loading && activities.length === 0 ? (
+        <p className="mt-4 text-xs text-zinc-400">Loading activity...</p>
+      ) : activities.length === 0 ? (
         <p className="mt-4 text-xs text-zinc-400">No recent activity.</p>
       ) : (
-        displayFeed.map((m) => (
-          <div className="mt-4 flex gap-3" key={m}>
-            <Avatar name={m} />
-            <p className="text-sm text-zinc-600">
-              <b className="text-zinc-900">{m}</b> active on Aura
-              <small className="block text-zinc-400">Recently</small>
-            </p>
-          </div>
-        ))
+        <div className="space-y-3.5 mt-3.5">
+          {activities.slice(0, 5).map((act) => (
+            <div className="flex items-start gap-3" key={act.id}>
+              <Avatar name={act.actor?.name || "Teammate"} />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-zinc-600 leading-snug">
+                  <b className="text-zinc-900 font-semibold">{act.actor?.name || "Teammate"}</b>{" "}
+                  {act.description}
+                </p>
+                <time className="block text-[11px] text-zinc-400 font-medium mt-0.5" suppressHydrationWarning>
+                  {formatRelativeTime(act.timestamp)}
+                </time>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </Card>
   );
@@ -1433,7 +1678,6 @@ function Tasks({
 
   const [filter, setFilter] = useState("All tasks");
   const [taskSearch, setTaskSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const filters = [
     "All tasks",
@@ -1525,7 +1769,7 @@ function Tasks({
 
       {/* Filter Chips & Search Bar */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {filters.map((x) => {
             const count =
               x === "All tasks"
@@ -1582,7 +1826,82 @@ function Tasks({
 
       {/* ATTRACTIVE TABULAR TASKS DISPLAY */}
       <div className="overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-[0_8px_30px_rgba(234,88,12,0.06)]">
-        <div className="overflow-x-auto">
+        {/* Mobile Responsive Cards (md:hidden) */}
+        <div className="divide-y divide-zinc-100 md:hidden">
+          {filtered.length === 0 ? (
+            <div className="py-12 text-center px-4">
+              <Target className="mx-auto mb-3 h-10 w-10 text-orange-200" />
+              <p className="font-bold text-zinc-800">No tasks found</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                {taskSearch ? `No tasks matching "${taskSearch}".` : "No tasks found under this filter."}
+              </p>
+            </div>
+          ) : (
+            filtered.map((item, idx) => {
+              const statusLabel = STATUS_FILTER_MAP[item.assignmentStatus] || item.assignmentStatus;
+              const isCompleted = item.assignmentStatus === "COMPLETED";
+              const isInProgress = item.assignmentStatus === "IN_PROGRESS";
+              const isSubmitted = item.assignmentStatus === "SUBMITTED";
+              const isNeedsChanges = item.assignmentStatus === "NEEDS_CHANGES";
+
+              return (
+                <div
+                  key={(item.assignmentId || item.task.id) + idx}
+                  onClick={() =>
+                    open(
+                      admin
+                        ? item.task
+                        : (initialTasks || []).find((a: any) => a.id === item.assignmentId) || item.task
+                    )
+                  }
+                  className="p-4 transition hover:bg-orange-50/40 active:bg-orange-50/70 cursor-pointer"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100/70 text-orange-600 shadow-2xs">
+                      <Target className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <b className="block text-sm font-bold text-zinc-900 leading-snug">
+                        {item.task.title}
+                      </b>
+                      {item.task.description && (
+                        <p className="mt-1 line-clamp-2 text-xs text-zinc-500">
+                          {item.task.description}
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100/70">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-200/80 bg-gradient-to-r from-orange-50 to-amber-50 px-2.5 py-0.5 text-[11px] font-black text-orange-700 shadow-2xs">
+                          <span>✨</span>
+                          <span>+{item.task.baseAura} Aura</span>
+                        </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold",
+                            isCompleted && "bg-emerald-100 text-emerald-800",
+                            isInProgress && "bg-amber-100 text-amber-800",
+                            isSubmitted && "bg-purple-100 text-purple-800",
+                            isNeedsChanges && "bg-rose-100 text-rose-800",
+                            !isCompleted && !isInProgress && !isSubmitted && !isNeedsChanges && "bg-zinc-100 text-zinc-700"
+                          )}
+                        >
+                          {isInProgress && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-ping" />}
+                          {isCompleted && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
+                          {isSubmitted && <Clock3 className="h-3 w-3 text-purple-600" />}
+                          {isNeedsChanges && <AlertCircle className="h-3 w-3 text-rose-600" />}
+                          {statusLabel}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-300 self-center" />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden on mobile, visible on md and up) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-orange-100/80 bg-gradient-to-r from-orange-50/70 via-amber-50/40 to-white text-[11px] sm:text-xs font-bold uppercase tracking-wider text-zinc-600">
@@ -1939,7 +2258,7 @@ function TaskModal({
                 </div>
                 {latestReview?.feedback ? (
                   <div className="mt-2.5 rounded-xl border border-amber-200 bg-white/90 p-3 text-sm font-medium text-amber-950 leading-relaxed shadow-sm">
-                    "{latestReview.feedback}"
+                    &ldquo;{latestReview.feedback}&rdquo;
                   </div>
                 ) : (
                   <p className="mt-2 text-xs text-amber-800">
@@ -2359,9 +2678,46 @@ function ChampionConfetti() {
   );
 }
 
-function Leaderboard({ users = [] }: { users?: any[] }) {
-  const top = members.slice(0, 3);
-  // top[0] is 1st Place, top[1] is 2nd Place, top[2] is 3rd Place
+function Leaderboard({
+  users = [],
+  leaderboard = [],
+  currentUserEmail = "",
+  currentUserName = "",
+}: {
+  users?: any[];
+  leaderboard?: any[];
+  currentUserEmail?: string;
+  currentUserName?: string;
+}) {
+  // Use real backend-calculated leaderboard data when available, falling back to users list with 0 points
+  const list: any[] =
+    leaderboard && leaderboard.length > 0
+      ? leaderboard
+      : (users && users.length > 0 ? users : members.map((m, idx) => ({ id: `m-${idx}`, name: m, email: "" }))).map(
+          (u: any, i: number) => ({
+            id: u.id || `u-${i}`,
+            name: u.name || u.email?.split("@")[0] || `Member ${i + 1}`,
+            email: u.email || "",
+            points: 0,
+            rank: i + 1,
+          })
+        );
+
+  const top1 = list[0] || null;
+  const top2 = list[1] || null;
+  const top3 = list[2] || null;
+
+  const points1 = top1 ? (typeof top1.points === "number" ? top1.points : 0) : 0;
+  const tier1 = getTierForAura(points1);
+  const initials1 = top1?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "G1";
+
+  const points2 = top2 ? (typeof top2.points === "number" ? top2.points : 0) : 0;
+  const tier2 = getTierForAura(points2);
+  const initials2 = top2?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "S2";
+
+  const points3 = top3 ? (typeof top3.points === "number" ? top3.points : 0) : 0;
+  const tier3 = getTierForAura(points3);
+  const initials3 = top3?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "B3";
 
   // Dynamically derive current calendar month
   const currentMonth = new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date());
@@ -2386,20 +2742,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <span className="text-2xl sm:text-3xl mb-1 drop-shadow-sm">🥈</span>
               <div className="relative">
                 <span className="grid h-14 w-14 sm:h-16 sm:w-16 place-items-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 text-base font-bold text-slate-800 shadow-md ring-4 ring-slate-300">
-                  {top[1]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "S2"}
+                  {initials2}
                 </span>
                 <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-slate-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                   #2
                 </span>
               </div>
-              <b className="mt-2 block max-w-[110px] truncate text-xs sm:text-sm font-bold text-zinc-900">
-                {top[1] || "Silver Star"}
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top2?.name || "Silver Star"}>
+                {top2?.name || "Silver Star"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3 w-3 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier2.badgeUrl} alt={tier2.name} className="h-3 w-3 object-contain inline-block" />
+                {tier2.name}
               </span>
-              <p className="mt-1 text-xs sm:text-sm font-black text-slate-700">10,000 Aura</p>
+              <p className="mt-1 text-xs sm:text-sm font-black text-slate-700">{points2.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 2 Block */}
@@ -2424,20 +2780,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <div className="relative -mb-1 animate-bounce motion-reduce:animate-none text-3xl sm:text-4xl">👑</div>
               <div className="relative">
                 <span className="grid h-16 w-16 sm:h-20 sm:w-20 place-items-center rounded-2xl bg-gradient-to-br from-amber-200 to-amber-400 text-lg sm:text-xl font-black text-amber-950 shadow-xl ring-4 ring-amber-400 ring-offset-2 ring-offset-amber-50">
-                  {top[0]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "G1"}
+                  {initials1}
                 </span>
                 <span className="absolute -bottom-2 -right-1.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white shadow">
                   #1
                 </span>
               </div>
-              <b className="mt-2 block max-w-[120px] truncate text-sm sm:text-base font-extrabold text-zinc-900">
-                {top[0] || "Gold Champion"}
+              <b className="mt-2 block w-full px-1 text-center text-sm sm:text-base font-extrabold text-zinc-900 leading-snug break-words" title={top1?.name || "Gold Champion"}>
+                {top1?.name || "Gold Champion"}
               </b>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3.5 w-3.5 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier1.badgeUrl} alt={tier1.name} className="h-3.5 w-3.5 object-contain inline-block" />
+                {tier1.name}
               </span>
-              <p className="mt-1 text-sm sm:text-base font-black text-orange-600">12,000 Aura</p>
+              <p className="mt-1 text-sm sm:text-base font-black text-orange-600">{points1.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 1 Block (Tallest Podium Riser) */}
@@ -2459,20 +2815,20 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
               <span className="text-2xl sm:text-3xl mb-1 drop-shadow-sm">🥉</span>
               <div className="relative">
                 <span className="grid h-14 w-14 sm:h-16 sm:w-16 place-items-center rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 text-base font-bold text-amber-100 shadow-md ring-4 ring-amber-700/60">
-                  {top[2]?.split(" ").map((n: string) => n[0]).join("").slice(0, 2) || "B3"}
+                  {initials3}
                 </span>
                 <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-amber-800 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                   #3
                 </span>
               </div>
-              <b className="mt-2 block max-w-[110px] truncate text-xs sm:text-sm font-bold text-zinc-900">
-                {top[2] || "Bronze Victor"}
+              <b className="mt-2 block w-full px-1 text-center text-xs sm:text-sm font-bold text-zinc-900 leading-snug break-words" title={top3?.name || "Bronze Victor"}>
+                {top3?.name || "Bronze Victor"}
               </b>
               <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
-                <img src="/badges/level-2-lunar-explorer.png" alt="Lunar Explorer" className="h-3 w-3 object-contain inline-block" />
-                Lunar Explorer
+                <img src={tier3.badgeUrl} alt={tier3.name} className="h-3 w-3 object-contain inline-block" />
+                {tier3.name}
               </span>
-              <p className="mt-1 text-xs sm:text-sm font-black text-amber-800">8,000 Aura</p>
+              <p className="mt-1 text-xs sm:text-sm font-black text-amber-800">{points3.toLocaleString()} Aura</p>
             </div>
 
             {/* Physical Stair Step 3 Block */}
@@ -2492,37 +2848,88 @@ function Leaderboard({ users = [] }: { users?: any[] }) {
         <div className="mx-auto max-w-xl h-5 rounded-b-xl border-t-2 border-zinc-700 bg-gradient-to-r from-zinc-800 via-zinc-900 to-zinc-800 shadow-xl" />
       </div>
 
-      {/* Ranks 4 to 15 */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-zinc-100 bg-zinc-50/50 px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-500">
-          All Participants & Standings
+      {/* ALL PARTICIPANTS & STANDINGS */}
+      <Card className="overflow-hidden shadow-sm">
+        <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/70 px-5 py-3.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+            All Participants & Standings
+          </div>
+          <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-bold text-orange-700">
+            {list.length} {list.length === 1 ? "Member" : "Members"}
+          </span>
         </div>
-        {members.slice(3).map((m, i) => {
-          const rank = i + 4;
-          const own = m === "Aarav Sharma";
-          const points = (10 - i) * 1000;
-          const tier = getTierForAura(points);
-          return (
-            <div
-              className={cn("flex items-center gap-3 border-b p-4 last:border-0 transition hover:bg-orange-50/40", own && "bg-orange-50/70")}
-              key={m}
-            >
-              <b className="w-6 text-center text-sm font-bold text-zinc-400">{rank}</b>
-              <Avatar name={m} />
-              <span className="flex-1">
-                <b className="text-sm font-semibold text-zinc-900">
-                  {m}
-                  {own && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">You</span>}
-                </b>
-                <small className="flex items-center gap-1 text-xs text-zinc-500">
-                  <img src={tier.badgeUrl} alt={tier.name} className="h-3.5 w-3.5 object-contain inline-block" />
-                  {tier.name}
-                </small>
-              </span>
-              <b className="text-sm font-bold text-orange-600">{points.toLocaleString()} Aura</b>
-            </div>
-          );
-        })}
+        {list.length === 0 ? (
+          <div className="py-10 text-center text-xs text-zinc-400">
+            No participants found yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-100">
+            {list.map((m: any, i: number) => {
+              const rank = m.rank || i + 1;
+              const own =
+                (currentUserEmail && m.email?.toLowerCase() === currentUserEmail.toLowerCase()) ||
+                (currentUserName && m.name?.toLowerCase() === currentUserName.toLowerCase());
+              const points = typeof m.points === "number" ? m.points : 0;
+              const tier = getTierForAura(points);
+
+              return (
+                <div
+                  className={cn(
+                    "flex items-center gap-3.5 p-4 transition hover:bg-orange-50/40",
+                    own && "bg-orange-50/70 ring-1 ring-inset ring-orange-200"
+                  )}
+                  key={m.id || m.email || i}
+                >
+                  <div className="flex w-7 justify-center shrink-0">
+                    {rank === 1 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-400 text-xs font-black text-amber-950 shadow-xs" title="Rank 1 - Gold">
+                        🥇
+                      </span>
+                    ) : rank === 2 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-slate-300 text-xs font-black text-slate-800 shadow-xs" title="Rank 2 - Silver">
+                        🥈
+                      </span>
+                    ) : rank === 3 ? (
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-700 text-xs font-black text-amber-100 shadow-xs" title="Rank 3 - Bronze">
+                        🥉
+                      </span>
+                    ) : (
+                      <b className="text-sm font-bold text-zinc-400">{rank}</b>
+                    )}
+                  </div>
+
+                  <Avatar name={m.name || m.email} />
+
+                  <span className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <b className="text-sm font-semibold text-zinc-900 truncate">
+                        {m.name || m.email}
+                      </b>
+                      {own && (
+                        <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700 shrink-0">
+                          You
+                        </span>
+                      )}
+                    </div>
+                    <small className="flex items-center gap-1 text-xs text-zinc-500 mt-0.5">
+                      <img src={tier.badgeUrl} alt={tier.name} className="h-3.5 w-3.5 object-contain inline-block shrink-0" />
+                      <span className="truncate">{tier.name} · Level {tier.level}</span>
+                    </small>
+                  </span>
+
+                  <div className="text-right shrink-0">
+                    <b className="text-sm font-bold text-orange-600 block whitespace-nowrap">
+                      {points.toLocaleString()} Aura
+                    </b>
+                    <span className="text-[10px] font-medium text-zinc-400">
+                      Rank #{rank}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
     </>
   );
@@ -2715,16 +3122,15 @@ function LegacyWall({
                       <time
                         dateTime={k.createdAt ? new Date(k.createdAt).toISOString() : undefined}
                         className="text-[11px] font-medium text-zinc-500"
+                        suppressHydrationWarning
                       >
-                        {new Date(k.createdAt || Date.now()).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
+                        {k.createdAt
+                          ? `${SHORT_MONTHS[new Date(k.createdAt).getMonth()]} ${new Date(k.createdAt).getDate()}, ${new Date(k.createdAt).getFullYear()}`
+                          : "Recently"}
                       </time>
                       <span className="inline-flex items-center gap-1 rounded-full bg-orange-100/90 px-2 py-0.5 text-[11px] font-bold text-orange-800 shadow-2xs">
                         <Sparkles className="h-3 w-3 text-orange-600" />
-                        +10 Aura
+                        +{k.amount ?? 10} Aura
                       </span>
                     </div>
                   </div>
@@ -3321,12 +3727,48 @@ function Members({
   notify,
   openAddUser,
   users = [],
+  currentUser,
+  role = "Member",
+  onSendKudos,
+  onUserDeleted,
 }: {
   notify: (s: string) => void;
   openAddUser: () => void;
   users?: any[];
+  currentUser?: any;
+  role?: string;
+  onSendKudos?: (user: any) => void;
+  onUserDeleted?: (userId: string) => void;
 }) {
-  const displayList = users && users.length > 0 ? users : [];
+  const filterActive = (list: any[]) => (list || []).filter((u: any) => !u.status || u.status === "ACTIVE");
+  const [memberList, setMemberList] = useState<any[]>(() => filterActive(users));
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const displayList = filterActive(memberList);
+  const isAdmin = role === "Admin" || role === "Superadmin";
+  const isSuperadmin = role === "Superadmin";
+
+  // Keep local state in sync if parent re-renders with fresh users prop
+  useEffect(() => {
+    setMemberList(filterActive(users));
+  }, [users]);
+
+  async function handleDelete(u: any) {
+    const name = u.name || u.email;
+    if (!confirm(`Are you sure you want to deactivate "${name}"? Their account will be set to INACTIVE and removed from all teams.`)) {
+      return;
+    }
+    setDeletingId(u.id);
+    notify("Deactivating member...");
+    const res = await deleteUserAction(u.id);
+    setDeletingId(null);
+    if (res.success) {
+      setMemberList((prev) => prev.filter((m) => m.id !== u.id));
+      onUserDeleted?.(u.id);
+      notify("Member deactivated successfully!");
+    } else {
+      notify((res as any).error || "Failed to deactivate member");
+    }
+  }
 
   return (
     <>
@@ -3344,17 +3786,46 @@ function Members({
         {displayList.map((u: any) => {
           const name = u.name || u.email || "Member";
           const roleName = u.roles?.map((r: any) => r.role?.name || r.name).join(", ") || (u.role || "Member");
+          const targetIsAdmin = roleName.toUpperCase().includes("ADMIN");
+          const canDelete = isAdmin && u.id !== currentUser?.id && (isSuperadmin || !targetIsAdmin);
+
           return (
             <Card className="p-4" key={u.id || u.email}>
-              <div className="flex gap-3">
-                <Avatar name={name} />
-                <span className="flex-1">
-                  <b>{name}</b>
-                  <small className="block text-zinc-500">
-                    {roleName} · {u.status || "Active"}
-                  </small>
-                </span>
-                <span className="text-xs text-zinc-400">{u.email}</span>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <Avatar name={name} />
+                  <span className="flex-1 truncate">
+                    <b>{name}</b>
+                    <small className="block text-zinc-500">
+                      {roleName} · {u.status || "Active"}
+                    </small>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {onSendKudos && u.id !== currentUser?.id && u.email !== currentUser?.email && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onSendKudos(u)}
+                      className="border-amber-200 text-amber-700 hover:bg-amber-50 p-2 h-auto text-xs flex items-center gap-1 font-semibold"
+                      title={`Send Kudos to ${name}`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                      Kudos
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDelete(u)}
+                      className="border-red-200 text-red-600 hover:bg-red-50 p-2 h-auto"
+                      title="Delete member"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
               </div>
             </Card>
           );
@@ -3364,13 +3835,7 @@ function Members({
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-zinc-50 text-xs text-zinc-500">
             <tr>
-              {[
-                "Member",
-                "Email",
-                "Role",
-                "Status",
-                "Joined",
-              ].map((x) => (
+              {["Member", "Email", "Role", "Status", "Joined", "Action"].map((x) => (
                 <th className="p-4" key={x}>
                   {x}
                 </th>
@@ -3380,7 +3845,7 @@ function Members({
           <tbody>
             {displayList.length === 0 ? (
               <tr>
-                <td colSpan={5} className="p-8 text-center text-zinc-400">
+                <td colSpan={6} className="p-8 text-center text-zinc-400">
                   No members found.
                 </td>
               </tr>
@@ -3388,7 +3853,12 @@ function Members({
               displayList.map((u: any) => {
                 const name = u.name || u.email || "Member";
                 const roleName = u.roles?.map((r: any) => r.role?.name || r.name).join(", ") || (u.role || "Member");
-                const joinedDate = u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Active";
+                const joinedDate = u.createdAt
+                  ? `${SHORT_MONTHS[new Date(u.createdAt).getMonth()]} ${new Date(u.createdAt).getDate()}, ${new Date(u.createdAt).getFullYear()}`
+                  : "—";
+                const targetIsAdmin = roleName.toUpperCase().includes("ADMIN");
+                const canDelete = isAdmin && u.id !== currentUser?.id && (isSuperadmin || !targetIsAdmin);
+
                 return (
                   <tr className="border-t" key={u.id || u.email}>
                     <td className="p-4">
@@ -3407,6 +3877,35 @@ function Members({
                       <Pill>{u.status || "Active"}</Pill>
                     </td>
                     <td className="p-4 text-zinc-500 text-xs">{joinedDate}</td>
+                    <td className="p-4">
+                      <div className="flex items-center gap-2">
+                        {onSendKudos && u.id !== currentUser?.id && u.email !== currentUser?.email && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onSendKudos(u)}
+                            className="border-amber-200 text-amber-700 hover:bg-amber-50 hover:text-amber-800 text-xs flex items-center gap-1 font-semibold"
+                            title={`Send Kudos to ${name}`}
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            Kudos
+                          </Button>
+                        )}
+                        {canDelete ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDelete(u)}
+                            className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 text-xs flex items-center gap-1"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        ) : (
+                          !onSendKudos && <span className="text-xs text-zinc-300">—</span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })
@@ -3849,33 +4348,58 @@ const KUDOS_REACTION_OPTIONS = [
   { id: "clap", emoji: "👏", label: "Standing Ovation", desc: "Major milestone celebration" },
 ];
 
-// Send Kudos Reaction Modal (Reactions only, no text message)
+// Send Kudos Reaction & Recognition Modal
 function SendKudosModal({
   close,
   notify,
   onSuccess,
   users,
+  preselectedUser,
+  currentUser,
+  isAdmin = false,
 }: {
   close: () => void;
   notify: (s: string) => void;
   onSuccess: () => void;
   users: any[];
+  preselectedUser?: any;
+  currentUser?: any;
+  isAdmin?: boolean;
 }) {
   const [loading, setLoading] = useState(false);
   const [selectedReaction, setSelectedReaction] = useState(KUDOS_REACTION_OPTIONS[0]);
+  const [receiverId, setReceiverId] = useState(preselectedUser?.id || "");
+  const [customNote, setCustomNote] = useState("");
+  const [auraAmount, setAuraAmount] = useState(10);
+
+  const eligibleUsers = (users || []).filter(
+    (u) => (!u.status || u.status === "ACTIVE") && u.id !== currentUser?.id && u.email !== currentUser?.email
+  );
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!receiverId) {
+      notify("Please select a teammate to send Kudos to.");
+      return;
+    }
     setLoading(true);
-    const fd = new FormData(e.currentTarget);
-    // Explicitly set the chosen reaction as message for backend compatibility
-    fd.set("message", `${selectedReaction.emoji} ${selectedReaction.label}`);
+    const fd = new FormData();
+    fd.set("receiverId", receiverId);
+    const note = customNote.trim();
+    const finalMsg = note
+      ? `${selectedReaction.emoji} ${selectedReaction.label}: ${note}`
+      : `${selectedReaction.emoji} ${selectedReaction.label}`;
+    fd.set("message", finalMsg);
+    fd.set("amount", String(auraAmount));
+
     const res = await sendKudosAction(fd);
     if (res.success) {
-      notify(`Kudos reaction sent! +10 Aura awarded to teammate.`);
+      const targetUser = users.find((u) => u.id === receiverId);
+      const recipientName = targetUser?.name || targetUser?.email || "Teammate";
+      notify(`Kudos sent to ${recipientName}! +${auraAmount} Aura points awarded.`);
       onSuccess();
     } else {
-      notify((res as any).error || "Failed to send Kudos reaction");
+      notify((res as any).error || "Failed to send Kudos");
       setLoading(false);
     }
   }
@@ -3889,8 +4413,8 @@ function SendKudosModal({
               <Sparkles className="h-5 w-5" />
             </span>
             <div>
-              <h3 className="text-lg font-bold text-zinc-900">React with Kudos</h3>
-              <p className="text-xs text-zinc-500">Pick a teammate and select a reaction option</p>
+              <h3 className="text-lg font-bold text-zinc-900">Send Kudos</h3>
+              <p className="text-xs text-zinc-500">Recognize a teammate and boost their Aura on the team wall</p>
             </div>
           </div>
           <button onClick={close} className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700">
@@ -3905,11 +4429,13 @@ function SendKudosModal({
             </label>
             <select
               name="receiverId"
+              value={receiverId}
+              onChange={(e) => setReceiverId(e.target.value)}
               required
               className="w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-sm font-medium focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-100"
             >
               <option value="">-- Choose a teammate --</option>
-              {users.map((u) => (
+              {eligibleUsers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name || u.email} ({u.email})
                 </option>
@@ -3925,7 +4451,7 @@ function SendKudosModal({
               <span className="text-[11px] font-semibold text-orange-600">Tap to choose</span>
             </div>
             {/* Grid of Reaction Options */}
-            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto p-1">
+            <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1">
               {KUDOS_REACTION_OPTIONS.map((r) => {
                 const isSelected = selectedReaction.id === r.id;
                 return (
@@ -3951,19 +4477,70 @@ function SendKudosModal({
             </div>
           </div>
 
+          <div>
+            <label className="text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1.5 block">
+              Personal Note <span className="text-zinc-400 font-normal lowercase">(optional)</span>
+            </label>
+            <input
+              type="text"
+              value={customNote}
+              onChange={(e) => setCustomNote(e.target.value)}
+              placeholder="e.g. Incredible effort launching the core feature this week!"
+              className="w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-sm font-medium focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-100"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+                Aura Points to Award
+              </label>
+              <span className="text-xs font-black text-orange-600">+{auraAmount} Aura</span>
+            </div>
+            {isAdmin ? (
+              <div className="flex items-center gap-2">
+                {[10, 25, 50, 100].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setAuraAmount(amt)}
+                    className={cn(
+                      "flex-1 rounded-xl py-2 text-xs font-bold transition border",
+                      auraAmount === amt
+                        ? "bg-orange-600 text-white border-orange-600 shadow-xs"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300 hover:bg-orange-50/50"
+                    )}
+                  >
+                    +{amt}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-orange-50 border border-orange-200/60 p-2.5 text-xs text-orange-800 font-medium flex items-center justify-between">
+                <span>Standard social recognition bonus</span>
+                <span className="font-bold">+10 Aura</span>
+              </div>
+            )}
+          </div>
+
           {/* Selected Reaction Spotlight Banner */}
           <div className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-3.5 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span className="text-3xl animate-bounce">{selectedReaction.emoji}</span>
               <div>
                 <p className="text-xs font-bold text-zinc-900">
-                  Reaction: <span className="text-orange-700">{selectedReaction.label}</span>
+                  {selectedReaction.label}
+                  {customNote.trim() && (
+                    <span className="block text-[11px] text-zinc-600 font-normal italic mt-0.5">
+                      &ldquo;{customNote.trim()}&rdquo;
+                    </span>
+                  )}
                 </p>
                 <p className="text-[11px] text-zinc-500">{selectedReaction.desc}</p>
               </div>
             </div>
             <span className="rounded-full bg-orange-600 px-2.5 py-1 text-xs font-black text-white shadow-xs">
-              +10 Aura
+              +{auraAmount} Aura
             </span>
           </div>
 
@@ -3972,7 +4549,7 @@ function SendKudosModal({
               Cancel
             </Button>
             <Button type="submit" disabled={loading} className="bg-orange-600 hover:bg-orange-700 text-white font-bold">
-              {loading ? "Reacting..." : `Send Reaction (+10 Aura)`}
+              {loading ? "Sending..." : `Send Kudos (+${auraAmount} Aura)`}
             </Button>
           </div>
         </form>
@@ -3998,7 +4575,7 @@ function CreateTeamModal({
     const fd = new FormData(e.currentTarget);
     const res = await createTeamAction(fd);
     if (res.success) {
-      notify("Team created successfully!");
+      notify("Team created successfully! Starts with 0 members and 0 Aura.");
       onSuccess();
     } else {
       notify((res as any).error || "Failed to create team");
@@ -4007,41 +4584,44 @@ function CreateTeamModal({
   }
 
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-zinc-900/30 p-4">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-zinc-900/40 p-4 backdrop-blur-xs">
       <Card className="w-full max-w-md p-6">
         <div className="flex justify-between mb-4">
           <h3 className="text-xl font-bold flex items-center gap-2">
             <Users className="h-5 w-5 text-orange-600" />
             Create Tag Team
           </h3>
-          <button onClick={close}>
+          <button onClick={close} className="text-zinc-400 hover:text-zinc-600">
             <X className="h-5 w-5" />
           </button>
         </div>
+        <p className="text-xs text-zinc-500 mb-4 leading-relaxed">
+          New teams logically start with <b>0 Aura points</b>. As an Admin, you can assign team members once the team is created.
+        </p>
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="text-sm font-medium mb-1 block">Team Name</label>
+            <label className="text-sm font-medium mb-1 block text-zinc-700">Team Name *</label>
             <input
               required
               name="name"
-              className="w-full rounded-xl border border-zinc-200 p-2.5 text-sm"
+              className="w-full rounded-xl border border-zinc-200 p-2.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-100"
               placeholder="e.g. Velocity Vanguards"
             />
           </div>
           <div>
-            <label className="text-sm font-medium mb-1 block">Description</label>
+            <label className="text-sm font-medium mb-1 block text-zinc-700">Team Description</label>
             <textarea
               name="description"
-              className="w-full rounded-xl border border-zinc-200 p-2.5 text-sm"
-              rows={2}
-              placeholder="What is this team focusing on this sprint?"
+              className="w-full rounded-xl border border-zinc-200 p-2.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-100"
+              rows={3}
+              placeholder="What are the mission goals and focus areas of this team?"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
             <Button variant="outline" type="button" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading} className="bg-orange-600 hover:bg-orange-700 text-white">
               {loading ? "Creating..." : "Create Team"}
             </Button>
           </div>
@@ -4051,19 +4631,336 @@ function CreateTeamModal({
   );
 }
 
-// Database-backed Tag Teams Page with AI Team Insights
+// Admin Modal: Manage Team Details & Team Members with Single-Team Conflict Protection
+function ManageTeamModal({
+  team,
+  allTeams,
+  users,
+  close,
+  notify,
+  onUpdated,
+}: {
+  team: any;
+  allTeams: any[];
+  users?: any[];
+  close: () => void;
+  notify: (s: string) => void;
+  onUpdated: () => void;
+}) {
+  const [name, setName] = useState(team.name || "");
+  const [description, setDescription] = useState(team.description || "");
+  const [isUpdatingDetails, setIsUpdatingDetails] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [selectedRole, setSelectedRole] = useState("MEMBER");
+  const [isAddingMember, setIsAddingMember] = useState(false);
+  const [actionUserId, setActionUserId] = useState<string | null>(null);
+
+  // Single-team conflict check across entire application
+  const conflictingTeam = selectedUserId
+    ? allTeams.find((t) => t.id !== team.id && t.members?.some((m: any) => m.userId === selectedUserId))
+    : null;
+
+  const isAlreadyInCurrentTeam = team.members?.some((m: any) => m.userId === selectedUserId);
+
+  async function handleSaveDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      notify("Team name cannot be empty");
+      return;
+    }
+    setIsUpdatingDetails(true);
+    const res = await updateTeamAction(team.id, {
+      name: name.trim(),
+      description: description.trim(),
+    });
+    setIsUpdatingDetails(false);
+    if (res.success) {
+      notify("Team details updated successfully!");
+      onUpdated();
+    } else {
+      notify((res as any).error || "Failed to update team details");
+    }
+  }
+
+  async function handleAddMember() {
+    if (!selectedUserId) {
+      notify("Please select a member to add");
+      return;
+    }
+    if (conflictingTeam) {
+      notify(
+        `Conflict: User is already assigned to team "${conflictingTeam.name}". A member cannot belong to more than one team.`
+      );
+      return;
+    }
+    if (isAlreadyInCurrentTeam) {
+      notify("User is already a member of this team");
+      return;
+    }
+
+    setIsAddingMember(true);
+    const res = await addTeamMemberAction(team.id, selectedUserId, selectedRole);
+    setIsAddingMember(false);
+    if (res.success) {
+      notify("Member added to team!");
+      setSelectedUserId("");
+      onUpdated();
+    } else {
+      notify((res as any).error || "Failed to add member");
+    }
+  }
+
+  async function handleRemoveMember(userId: string, memberName: string) {
+    if (!confirm(`Remove ${memberName} from team "${team.name}"?`)) return;
+
+    setActionUserId(userId);
+    const res = await removeTeamMemberAction(team.id, userId);
+    setActionUserId(null);
+    if (res.success) {
+      notify(`Removed ${memberName} from ${team.name}`);
+      onUpdated();
+    } else {
+      notify((res as any).error || "Failed to remove member");
+    }
+  }
+
+  async function handleDeleteTeam() {
+    if (!confirm(`Are you sure you want to completely delete team "${team.name}"? This cannot be undone.`)) return;
+
+    const res = await deleteTeamAction(team.id);
+    if (res.success) {
+      notify(`Team "${team.name}" deleted successfully`);
+      close();
+      onUpdated();
+    } else {
+      notify((res as any).error || "Failed to delete team");
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-zinc-900/40 p-4 backdrop-blur-xs overflow-y-auto">
+      <Card className="w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="flex items-center justify-between border-b border-zinc-100 pb-3 mb-5">
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-orange-600" />
+            <h3 className="text-lg font-bold text-zinc-900">Manage Team: {team.name}</h3>
+          </div>
+          <button onClick={close} className="text-zinc-400 hover:text-zinc-600">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Section 1: Edit Team Name & Description */}
+        <form onSubmit={handleSaveDetails} className="space-y-3 rounded-2xl bg-zinc-50/80 p-4 border border-zinc-200/70 mb-6">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-1 flex items-center justify-between">
+            <span>Edit Team Information</span>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isUpdatingDetails}
+              className="h-7 text-xs px-3 bg-zinc-900 hover:bg-zinc-800 text-white"
+            >
+              {isUpdatingDetails ? "Saving..." : "Save Details"}
+            </Button>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-zinc-600 block mb-1">Team Name</label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-xl border border-zinc-200 bg-white p-2 text-xs font-medium text-zinc-900 focus:border-orange-500 focus:outline-none"
+              placeholder="Team name"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-zinc-600 block mb-1">Team Description</label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              className="w-full rounded-xl border border-zinc-200 bg-white p-2 text-xs text-zinc-800 focus:border-orange-500 focus:outline-none"
+              placeholder="Describe team focus, charter, or goals"
+            />
+          </div>
+        </form>
+
+        {/* Section 2: Current Team Members */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+              Current Members ({team.members?.length || 0})
+            </h4>
+            <span className="text-xs font-bold text-orange-600">
+              Team Total: {team.monthlyAura ?? 0} Aura this month
+            </span>
+          </div>
+
+          {(!team.members || team.members.length === 0) ? (
+            <div className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-400">
+              No members in this team yet. Use the selector below to add members.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {team.members.map((m: any) => (
+                <div
+                  key={m.userId}
+                  className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white p-3 text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="grid h-8 w-8 place-items-center rounded-full bg-orange-100 font-bold text-orange-700">
+                      {(m.user?.name || m.user?.email || "U")[0].toUpperCase()}
+                    </div>
+                    <div>
+                      <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                        {m.user?.name || m.user?.email}
+                        {m.role === "OWNER" && (
+                          <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                            LEAD
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-zinc-400">{m.user?.email}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <div className="font-bold text-orange-600">+{m.monthlyAura ?? 0} Aura</div>
+                      <div className="text-[10px] text-zinc-400">earned this month</div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionUserId === m.userId}
+                      onClick={() => handleRemoveMember(m.userId, m.user?.name || m.user?.email)}
+                      className="h-7 text-xs px-2 text-rose-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
+                    >
+                      {actionUserId === m.userId ? "Removing..." : "Remove"}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Section 3: Add Member (with Single-Team Rule Conflict Warning) */}
+        <div className="rounded-2xl border border-orange-100 bg-orange-50/40 p-4">
+          <div className="text-xs font-bold uppercase tracking-wider text-orange-900 mb-2">
+            Include Member in Team
+          </div>
+          <p className="text-xs text-zinc-600 mb-3 leading-relaxed">
+            Select a team member to assign. <b>Single-Team Rule:</b> Each member can belong to at most one team at a time across the organization.
+          </p>
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <select
+                value={selectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs font-medium text-zinc-800 focus:border-orange-500 focus:outline-none"
+              >
+                <option value="">-- Choose member to add --</option>
+                {users?.filter((u: any) => !u.status || u.status === "ACTIVE").map((u: any) => {
+                  const assignedTeam = allTeams.find((t) => t.members?.some((m: any) => m.userId === u.id));
+                  const inThisTeam = assignedTeam?.id === team.id;
+                  const inOtherTeam = assignedTeam && assignedTeam.id !== team.id;
+
+                  let labelSuffix = " (Available)";
+                  if (inThisTeam) labelSuffix = " [Already in this team]";
+                  else if (inOtherTeam) labelSuffix = ` [Already in "${assignedTeam.name}"]`;
+
+                  return (
+                    <option key={u.id} value={u.id} disabled={inThisTeam}>
+                      {u.name || u.email} — {u.email}{labelSuffix}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="flex gap-2">
+              <select
+                value={selectedRole}
+                onChange={(e) => setSelectedRole(e.target.value)}
+                className="rounded-xl border border-zinc-200 bg-white px-2 py-2 text-xs font-medium text-zinc-800 focus:border-orange-500 focus:outline-none"
+              >
+                <option value="MEMBER">Member</option>
+                <option value="OWNER">Team Lead</option>
+              </select>
+              <Button
+                onClick={handleAddMember}
+                disabled={
+                  !selectedUserId ||
+                  !!conflictingTeam ||
+                  isAlreadyInCurrentTeam ||
+                  isAddingMember
+                }
+                className="flex-1 text-xs bg-orange-600 hover:bg-orange-700 text-white"
+              >
+                {isAddingMember ? "Adding..." : "Add to Team"}
+              </Button>
+            </div>
+          </div>
+
+          {/* Active Conflict Warning Alert */}
+          {conflictingTeam && (
+            <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Single-Team Rule Warning: </span>
+                This user is already an active member of <b>&ldquo;{conflictingTeam.name}&rdquo;</b>.
+                A member cannot be included in more than one team simultaneously. Remove them from &ldquo;{conflictingTeam.name}&rdquo; before assigning them here.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Footer */}
+        <div className="mt-6 flex items-center justify-between border-t border-zinc-100 pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleDeleteTeam}
+            className="text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
+          >
+            Delete Team
+          </Button>
+          <Button type="button" onClick={close} className="text-xs">
+            Done
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// Database-backed Tag Teams Page with Monthly Team Calculations & Leaderboard
 function TagTeams({
   teams,
+  users,
+  role,
+  notify,
+  onTeamsUpdated,
   openCreateTeam,
 }: {
   teams?: any[];
+  users?: any[];
+  role: string;
+  notify: (s: string) => void;
+  onTeamsUpdated?: () => void;
   openCreateTeam: () => void;
 }) {
   const items = teams && teams.length > 0 ? teams : [];
-  const sortedTeams = [...items].sort((a, b) => (b.combinedAura || 0) - (a.combinedAura || 0));
+  // Sort teams strictly by current month earned Aura
+  const sortedTeams = [...items].sort((a, b) => (b.monthlyAura ?? 0) - (a.monthlyAura ?? 0));
 
   const [aiInsight, setAiInsight] = useState<any | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
+  const [managingTeam, setManagingTeam] = useState<any | null>(null);
+
+  const isAdmin = role === "Admin" || role === "Superadmin";
+  const currentMonthName = new Date().toLocaleString("default", { month: "long", year: "numeric" });
 
   useEffect(() => {
     async function loadInsights() {
@@ -4081,12 +4978,14 @@ function TagTeams({
     <>
       <Head
         title="Tag Teams"
-        copy="A friendly weekly boost of shared momentum and team collaboration."
+        copy="A friendly monthly boost of shared momentum and team collaboration."
         action={
-          <Button onClick={openCreateTeam}>
-            <Plus className="mr-2 h-4 w-4" />
-            Create team
-          </Button>
+          isAdmin ? (
+            <Button onClick={openCreateTeam}>
+              <Plus className="mr-2 h-4 w-4" />
+              Create team
+            </Button>
+          ) : undefined
         }
       />
 
@@ -4104,7 +5003,7 @@ function TagTeams({
 
         {loadingAi ? (
           <div className="mt-3 text-xs text-zinc-500 animate-pulse">
-            Analyzing squad velocities and wall activity...
+            Analyzing squad velocities and monthly activities...
           </div>
         ) : aiInsight ? (
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -4127,64 +5026,194 @@ function TagTeams({
       <div className="grid gap-6 xl:grid-cols-2">
         {/* Active Teams */}
         <div className="space-y-4">
-          <h3 className="font-bold text-lg">Active Tag Teams</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-lg text-zinc-900">Active Tag Teams</h3>
+            <span className="text-xs text-zinc-500">{items.length} Squads configured</span>
+          </div>
+
           {items.length === 0 ? (
-            <Card className="p-8 text-center text-zinc-500">No teams created yet.</Card>
+            <Card className="p-8 text-center text-zinc-500">
+              No teams created yet. {isAdmin && "Click 'Create team' above to form a squad."}
+            </Card>
           ) : (
             items.map((team: any) => (
               <Card className="p-5 overflow-hidden" key={team.id}>
-                <div className="flex justify-between items-start">
-                  <div>
+                <div className="flex justify-between items-start gap-4">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <Users className="h-5 w-5 text-amber-600" />
-                      <b className="text-lg">{team.name}</b>
+                      <Users className="h-5 w-5 text-amber-600 shrink-0" />
+                      <b className="text-lg truncate text-zinc-900">{team.name}</b>
                     </div>
-                    <p className="mt-2 text-sm text-zinc-500">
-                      {team.description || "Active collaboration squad."}
-                    </p>
+                    <div className="text-xs text-zinc-400 mt-0.5">
+                      Created by {team.createdBy?.name || team.createdBy?.email || "Admin"}
+                    </div>
                   </div>
-                  <b className="text-orange-600 text-lg">{team.combinedAura || 0} Aura</b>
+
+                  {/* Team Total Monthly Aura Points */}
+                  <div className="text-right shrink-0">
+                    <div className="flex items-center justify-end gap-1.5 text-lg font-black text-orange-600">
+                      <Zap className="h-4 w-4 fill-orange-500 text-orange-600" />
+                      <span>{team.monthlyAura ?? 0} Aura</span>
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Team Total ({currentMonthName})
+                    </span>
+                  </div>
                 </div>
-                <div className="mt-4 pt-3 border-t flex items-center justify-between text-xs text-zinc-500">
-                  <span>
-                    {team.memberCount || team.members?.length || 1} members · Created by{" "}
-                    {team.createdBy?.name || "Admin"}
-                  </span>
-                  <Pill>Active Squad</Pill>
+
+                {/* Team Description */}
+                <div className="mt-3 rounded-xl bg-zinc-50/90 border border-zinc-100 p-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-0.5">
+                    Team Description
+                  </div>
+                  <p className="text-xs text-zinc-700 leading-relaxed">
+                    {team.description && team.description.trim() ? team.description : "No description provided."}
+                  </p>
+                </div>
+
+                {/* Team Members & Individual Monthly Aura Points */}
+                <div className="mt-4 pt-3 border-t border-zinc-100">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5 text-zinc-500" />
+                      Team Members ({team.members?.length || 0})
+                    </span>
+                    {isAdmin && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setManagingTeam(team)}
+                        className="h-7 text-xs px-2.5 flex items-center gap-1.5 text-zinc-700 hover:text-orange-600 hover:border-orange-200"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Manage Members
+                      </Button>
+                    )}
+                  </div>
+
+                  {(!team.members || team.members.length === 0) ? (
+                    <div className="rounded-xl border border-dashed border-zinc-200 p-3 text-center text-xs text-zinc-400">
+                      No members assigned yet. Starts at 0 Aura. {isAdmin && "Click 'Manage Members' to assign members."}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {team.members.map((m: any) => (
+                        <div
+                          key={m.userId}
+                          className="flex items-center justify-between rounded-xl border border-zinc-100 bg-white px-3 py-2 text-xs shadow-2xs hover:border-zinc-200 transition"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-orange-100 font-bold text-[11px] text-orange-700">
+                              {(m.user?.name || m.user?.email || "U")[0].toUpperCase()}
+                            </div>
+                            <div className="min-w-0 truncate">
+                              <div className="font-semibold text-zinc-900 flex items-center gap-1.5 truncate">
+                                <span className="truncate">{m.user?.name || m.user?.email}</span>
+                                {m.role === "OWNER" && (
+                                  <span className="rounded-md bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 shrink-0">
+                                    LEAD
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-zinc-400 truncate">{m.user?.email}</div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 pl-2">
+                            <span className="font-bold text-orange-600">+{m.monthlyAura ?? 0} Aura</span>
+                            <div className="text-[10px] text-zinc-400">this month</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </Card>
             ))
           )}
         </div>
 
-        {/* Dynamic Leaderboard */}
+        {/* Dynamic Monthly Leaderboard */}
         <Card className="p-5 h-fit">
-          <b>Weekly team leaderboard</b>
-          <p className="text-xs text-zinc-400 mt-1 mb-4">Ranked by combined team member Aura points</p>
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+            <div>
+              <b className="text-base text-zinc-900">Monthly Team Leaderboard</b>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Ranked by team Aura points earned in {currentMonthName}
+              </p>
+            </div>
+            <span className="rounded-full bg-orange-100 px-2.5 py-1 text-[10px] font-bold text-orange-800">
+              {currentMonthName}
+            </span>
+          </div>
+
           {sortedTeams.length === 0 ? (
-            <div className="py-6 text-center text-zinc-500 text-sm">No teams to rank yet.</div>
+            <div className="py-8 text-center text-zinc-400 text-sm">No teams to rank yet.</div>
           ) : (
-            sortedTeams.map((team: any, i: number) => (
-              <div
-                className="mt-3 flex items-center gap-3 rounded-xl bg-zinc-50 p-3 transition hover:bg-orange-50/50"
-                key={team.id}
-              >
-                <b className="w-5 text-zinc-400 text-center">{i + 1}</b>
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-orange-100 text-orange-700 font-bold text-xs">
-                  {team.name.slice(0, 2).toUpperCase()}
-                </span>
-                <span className="flex-1">
-                  <b className="text-sm block">{team.name}</b>
-                  <small className="text-zinc-500">
-                    {team.memberCount || team.members?.length || 1} members
-                  </small>
-                </span>
-                <b className="text-orange-600">{team.combinedAura || 0} Aura</b>
-              </div>
-            ))
+            <div className="mt-4 space-y-2.5">
+              {sortedTeams.map((team: any, i: number) => {
+                const rank = i + 1;
+                return (
+                  <div
+                    className={cn(
+                      "flex items-center gap-3 rounded-2xl p-3 transition border",
+                      rank === 1
+                        ? "border-amber-200 bg-gradient-to-r from-amber-50/70 to-white shadow-2xs"
+                        : rank === 2
+                        ? "border-zinc-200 bg-gradient-to-r from-zinc-50 to-white"
+                        : rank === 3
+                        ? "border-orange-100 bg-gradient-to-r from-orange-50/40 to-white"
+                        : "border-zinc-100 bg-zinc-50/60 hover:bg-zinc-100/60"
+                    )}
+                    key={team.id}
+                  >
+                    <div className="w-6 text-center shrink-0">
+                      {rank === 1 ? (
+                        <span className="text-base">🥇</span>
+                      ) : rank === 2 ? (
+                        <span className="text-base">🥈</span>
+                      ) : rank === 3 ? (
+                        <span className="text-base">🥉</span>
+                      ) : (
+                        <span className="text-xs font-bold text-zinc-400">#{rank}</span>
+                      )}
+                    </div>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-700 font-bold text-xs">
+                      {team.name.slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <b className="text-sm block truncate text-zinc-900">{team.name}</b>
+                      <small className="text-zinc-500 text-[11px]">
+                        {team.memberCount || team.members?.length || 0} members
+                      </small>
+                    </span>
+                    <div className="text-right shrink-0">
+                      <b className="text-orange-600 text-sm">{team.monthlyAura ?? 0} Aura</b>
+                      <div className="text-[10px] text-zinc-400">this month</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </Card>
       </div>
+
+      {/* Admin Manage Team Modal */}
+      {managingTeam && (
+        <ManageTeamModal
+          team={managingTeam}
+          allTeams={items}
+          users={users}
+          close={() => setManagingTeam(null)}
+          notify={notify}
+          onUpdated={() => {
+            if (onTeamsUpdated) onTeamsUpdated();
+            // also update current modal team reference if still open
+            const refreshed = items.find((t) => t.id === managingTeam.id);
+            if (refreshed) setManagingTeam(refreshed);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -4392,8 +5421,11 @@ function EmailDeliveriesDashboard({
   }
 
   useEffect(() => {
-    loadData(1, statusFilter, typeFilter, search);
-  }, [statusFilter, typeFilter, pageSize]);
+    const timer = setTimeout(() => {
+      loadData(1, statusFilter, typeFilter, search);
+    }, search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [statusFilter, typeFilter, pageSize, search]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -4568,9 +5600,9 @@ function EmailDeliveriesDashboard({
                 )}
               >
                 {st === "ALL" ? "All" : st.charAt(0) + st.slice(1).toLowerCase()}
-                {summary && st !== "ALL" && (
+                {summary && (
                   <span className="ml-1.5 opacity-75 font-normal">
-                    ({(summary as any)[st.toLowerCase()] ?? 0})
+                    ({st === "ALL" ? (summary.total ?? 0) : ((summary as any)[st.toLowerCase()] ?? 0)})
                   </span>
                 )}
               </button>
@@ -5135,12 +6167,22 @@ function SettingsPage({
     { id: "AURA_AWARDED", label: "Aura Points Awarded", desc: "When leadership awards you discretionary Aura points" },
     { id: "STORE_FULFILLMENT", label: "Store Fulfillment", desc: "Updates about your store redemptions" },
     { id: "KUDOS_RECEIVED", label: "Kudos Received", desc: "When someone sends you Kudos" },
-    { id: "STREAK_REMINDER", label: "Streak Reminders", desc: "Reminders to maintain your weekly streak" },
   ];
 
-  if (role === "Admin" || role === "Superadmin") {
+  if (role === "Member") {
     notificationTypes.push(
-      { id: "ADMIN_REVIEW_DIGEST", label: "Review Digest", desc: "Daily digest of pending tasks requiring review" },
+      { id: "STREAK_REMINDER", label: "Personal Streak Alerts", desc: "Reminders sent to your inbox to maintain your weekly streak" }
+    );
+  }
+
+  if (role === "Superadmin") {
+    notificationTypes.push(
+      { id: "STREAK_REMINDER", label: "Personal Streak Alerts", desc: "Reminders to maintain your weekly streak" },
+      { id: "ADMIN_REVIEW_DIGEST", label: "Pending Review Summary", desc: "Daily summary of pending tasks requiring review" },
+      { id: "REDEMPTION_REQUESTED", label: "Store Redemption Requests", desc: "Alerts when members request reward redemptions from the store" }
+    );
+  } else if (role === "Admin") {
+    notificationTypes.push(
       { id: "REDEMPTION_REQUESTED", label: "Store Redemption Requests", desc: "Alerts when members request reward redemptions from the store" }
     );
   }

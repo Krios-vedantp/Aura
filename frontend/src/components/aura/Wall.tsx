@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sparkles, CheckCircle2, Trophy } from "lucide-react";
+import { reactToKudosAction } from "@/actions/team.actions";
 
 interface WallProps {
   notify: (msg: string) => void;
@@ -125,10 +126,39 @@ export function Wall({ notify, kudos, openSendKudos, initialTasks }: WallProps) 
   const items = kudos && kudos.length > 0 ? kudos : [];
   const [reactions, setReactions] = useState<Record<string, Record<string, number>>>({});
   const [userSelectedReactions, setUserSelectedReactions] = useState<Record<string, Record<string, boolean>>>({});
+  const [pendingReactions, setPendingReactions] = useState<Record<string, boolean>>({});
 
-  const handleWallReact = (id: string, emoji: string) => {
+  // Synchronize persisted reaction data and active user reactions from backend
+  useEffect(() => {
+    if (kudos && Array.isArray(kudos)) {
+      const initialCounts: Record<string, Record<string, number>> = {};
+      const initialUserSelections: Record<string, Record<string, boolean>> = {};
+
+      kudos.forEach((k: any) => {
+        if (k.id) {
+          initialCounts[k.id] = k.reactions || {};
+          const userMap: Record<string, boolean> = {};
+          if (Array.isArray(k.userReactions)) {
+            k.userReactions.forEach((em: string) => {
+              userMap[em] = true;
+            });
+          }
+          initialUserSelections[k.id] = userMap;
+        }
+      });
+
+      setReactions(initialCounts);
+      setUserSelectedReactions(initialUserSelections);
+    }
+  }, [kudos]);
+
+  const handleWallReact = async (id: string, emoji: string) => {
+    const key = `${id}-${emoji}`;
+    if (pendingReactions[key]) return; // Prevent concurrent duplicate clicks
+
     const isCurrentlySelected = !!(userSelectedReactions[id] && userSelectedReactions[id][emoji]);
 
+    // 1. Optimistic update
     setUserSelectedReactions((prev) => ({
       ...prev,
       [id]: {
@@ -149,7 +179,63 @@ export function Wall({ notify, kudos, openSendKudos, initialTasks }: WallProps) 
       };
     });
 
-    notify(isCurrentlySelected ? `Removed ${emoji} reaction` : `Reacted with ${emoji}!`);
+    setPendingReactions((prev) => ({ ...prev, [key]: true }));
+
+    // 2. Persist to backend
+    try {
+      const res = await reactToKudosAction(id, emoji);
+      if (res.success && res.data) {
+        // Reconcile with authoritative counts from server
+        if (res.data.counts) {
+          setReactions((prev) => ({
+            ...prev,
+            [id]: res.data.counts,
+          }));
+        }
+        if (Array.isArray(res.data.userReactions)) {
+          const userMap: Record<string, boolean> = {};
+          res.data.userReactions.forEach((em: string) => {
+            userMap[em] = true;
+          });
+          setUserSelectedReactions((prev) => ({
+            ...prev,
+            [id]: userMap,
+          }));
+        }
+        notify(res.data.reacted ? `Reacted with ${emoji}!` : `Removed ${emoji} reaction`);
+      } else {
+        throw new Error(res.error || 'Failed to update reaction');
+      }
+    } catch {
+      // Rollback on failure
+      setUserSelectedReactions((prev) => ({
+        ...prev,
+        [id]: {
+          ...(prev[id] || {}),
+          [emoji]: isCurrentlySelected,
+        },
+      }));
+
+      setReactions((prev) => {
+        const cur = prev[id] || {};
+        const curCount = cur[emoji] || 0;
+        return {
+          ...prev,
+          [id]: {
+            ...cur,
+            [emoji]: isCurrentlySelected ? curCount + 1 : Math.max(0, curCount - 1),
+          },
+        };
+      });
+
+      notify('Could not save reaction. Please try again.');
+    } finally {
+      setPendingReactions((prev) => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
+    }
   };
 
   return (
@@ -271,13 +357,13 @@ export function Wall({ notify, kudos, openSendKudos, initialTasks }: WallProps) 
                     {/* Reaction Controls */}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[
-                        { emoji: "🔥", base: 2, label: "Fire" },
-                        { emoji: "🚀", base: 1, label: "Rocket" },
-                        { emoji: "❤️", base: 4, label: "Heart" },
-                        { emoji: "👏", base: 3, label: "Clap" },
+                        { emoji: "🔥", label: "Fire" },
+                        { emoji: "🚀", label: "Rocket" },
+                        { emoji: "❤️", label: "Heart" },
+                        { emoji: "👏", label: "Clap" },
                       ].map((r) => {
                         const isSelected = !!curUserSelections[r.emoji];
-                        const count = r.base + (curReactions[r.emoji] || 0);
+                        const count = curReactions[r.emoji] || 0;
 
                         return (
                           <button

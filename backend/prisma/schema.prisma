@@ -49,6 +49,7 @@ model User {
   redemptions   Redemption[]
   kudosGiven    Kudos[]        @relation("KudosGiven")
   kudosReceived Kudos[]        @relation("KudosReceived")
+  kudosReactions KudosReaction[]
   notifications Notification[]
   notificationPreferences NotificationPreference[]
   auditLogs     AuditLog[]
@@ -254,6 +255,24 @@ model Kudos {
 
   receiverId String
   receiver   User   @relation("KudosReceived", fields: [receiverId], references: [id])
+
+  reactions KudosReaction[]
+}
+
+model KudosReaction {
+  id        String   @id @default(cuid())
+  emoji     String
+  createdAt DateTime @default(now())
+
+  kudosId String
+  kudos   Kudos  @relation(fields: [kudosId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([kudosId, userId, emoji])
+  @@index([kudosId])
+  @@index([userId])
 }
 
 // ---------------------------------------------------------

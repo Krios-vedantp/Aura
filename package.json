@@ -2,7 +2,6 @@
   "name": "kai-aura-workspace",
   "version": "1.0.0",
   "private": true,
-  "description": "KAI Aura — Deployment-Ready Decoupled Monorepo (frontend & backend)",
   "scripts": {
     "dev": "npm run dev:backend",
     "dev:frontend": "npm --prefix frontend run dev",
@@ -15,5 +14,8 @@
     "build:backend": "npm --prefix backend run build",
     "test": "npm --prefix backend test",
     "lint": "npm --prefix frontend run lint"
+  },
+  "prisma": {
+    "schema": "backend/prisma/schema.prisma"
   }
 }

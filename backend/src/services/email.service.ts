@@ -1,6 +1,5 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import { prisma } from '../lib/prisma';
-import { Notification, NotificationDelivery, User } from '@prisma/client';
 import { TemplateResolver } from './email/template.resolver';
 
 export class EmailService {

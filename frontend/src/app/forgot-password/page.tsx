@@ -25,7 +25,6 @@ function ForgotPasswordForm() {
       setSubmitted(true);
       const msg =
         res.data?.message ||
-        (res as any)?.message ||
         "Your password reset request has been submitted. An authorized administrator will verify your identity and share a secure password reset link with you.";
       setConfirmationMessage(msg);
     } else {

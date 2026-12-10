@@ -17,6 +17,13 @@ export async function createStoreItemAction(formData: FormData) {
   const imageUrlRaw = formData.get('imageUrl') as string;
   const imageUrl = imageUrlRaw && imageUrlRaw.trim() !== '' ? imageUrlRaw.trim() : undefined;
 
+  if (!name || isNaN(basePrice) || basePrice <= 0) {
+    return { success: false, error: 'Item name and a positive price are required' };
+  }
+  if (isNaN(stock) || stock < 0) {
+    return { success: false, error: 'Stock must be a non-negative number' };
+  }
+
   const res = await apiClient.post('/store/items', {
     name,
     description,

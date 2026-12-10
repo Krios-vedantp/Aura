@@ -1,11 +1,15 @@
 {
-  "name": "aura-frontend",
+  "name": "frontend",
   "version": "1.0.0",
   "private": true,
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
   "scripts": {
-    "dev": "next dev -p 3000",
-    "build": "next build",
-    "start": "next start -p 3000",
+    "dev": "next dev -p 3000 --webpack",
+    "build": "next build --webpack",
+    "start": "next start -p 3300",
     "lint": "eslint src"
   },
   "dependencies": {

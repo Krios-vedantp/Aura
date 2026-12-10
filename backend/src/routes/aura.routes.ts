@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { AuraService } from '../services/aura.service';
+import { LeaderboardService } from '../services/leaderboard.service';
+import { ActivityService } from '../services/activity.service';
 import { NotificationService } from '../services/notification.service';
 import { requireAuth, requireRole } from '../middleware/requireAuth';
 import { handleError } from '../lib/errors';
@@ -138,13 +140,45 @@ auraRouter.post('/redeem', requireAuth, async (req: Request, res: Response): Pro
 });
 
 /**
- * GET /api/aura/leaderboard
- * Returns the leaderboard data. Requires auth.
+ * GET /api/aura/activity
+ * Returns verified real-time application activity events. Requires auth.
  */
-auraRouter.get('/leaderboard', requireAuth, async (_req: Request, res: Response): Promise<void> => {
+auraRouter.get('/activity', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const history = await AuraService.getHistory(undefined);
-    res.json({ success: true, data: history });
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 10;
+    const events = await ActivityService.getRecentActivity(limit);
+    res.json({ success: true, data: events });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * GET /api/aura/leaderboard
+ * Returns aggregated leaderboard data.
+ * Query parameters:
+ * - timeframe: 'monthly' (default) | 'all-time'
+ * - month: number (1-12)
+ * - year: number (e.g. 2026)
+ * - limit: number (e.g. 50)
+ * Requires auth.
+ */
+auraRouter.get('/leaderboard', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawTimeframe = req.query.timeframe as string | undefined;
+    const timeframe = rawTimeframe === 'all-time' ? 'all-time' : 'monthly';
+    const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
+    const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+
+    const leaderboard = await LeaderboardService.getLeaderboard({
+      timeframe,
+      month,
+      year,
+      limit: limit && !isNaN(limit) ? limit : undefined,
+    });
+    res.json({ success: true, data: leaderboard });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });

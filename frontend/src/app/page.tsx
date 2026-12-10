@@ -2,12 +2,14 @@ import { AuraApp } from "@/components/aura/aura-app";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getUsersAction } from "@/actions/user.actions";
-import { getAuraBalanceAction, getCumulativeAuraAction, getAuraHistoryAction } from "@/actions/aura.actions";
+import { getAuraBalanceAction, getCumulativeAuraAction, getAuraHistoryAction, getLeaderboardAction } from "@/actions/aura.actions";
 import { getTasksAction } from "@/actions/task.actions";
 import { getStoreItemsAction, getAllRedemptionsAction, getUserRedemptionsAction } from "@/actions/store.actions";
 import { getTeamsAction, getKudosAction } from "@/actions/team.actions";
 import { getUserNotificationsAction, getUserPreferencesAction } from "@/actions/notification.actions";
 import { getDeliverySummaryAction, getDeliveriesAction } from "@/actions/observability.actions";
+import { getActivityAction } from "@/actions/activity.actions";
+import { getDashboardMetricsAction } from "@/actions/analytics.actions";
 
 export default async function Home({
   searchParams,
@@ -43,17 +45,56 @@ export default async function Home({
     rawTab = "home";
   }
   const initialTab = rawTab;
-  
-  const usersRes = await getUsersAction();
-  const realUsers = usersRes.success ? usersRes.data : [];
 
-  const auraRes = await getAuraBalanceAction();
+  const isAdmin = primaryRole === "Admin" || primaryRole === "Superadmin";
+
+  // FIX 6: Parallelize all independent homepage requests to eliminate sequential async waterfall
+  const [
+    usersSettled,
+    auraSettled,
+    historySettled,
+    cumulativeSettled,
+    leaderboardSettled,
+    tasksSettled,
+    storeSettled,
+    teamsSettled,
+    kudosSettled,
+    notifSettled,
+    prefSettled,
+    activitySettled,
+    redemptionsSettled,
+    deliverySummarySettled,
+    deliveriesSettled,
+    dashboardMetricsSettled,
+  ] = await Promise.allSettled([
+    getUsersAction(),
+    getAuraBalanceAction(),
+    getAuraHistoryAction(),
+    getCumulativeAuraAction(),
+    getLeaderboardAction(),
+    getTasksAction(),
+    getStoreItemsAction(),
+    getTeamsAction(),
+    getKudosAction(),
+    getUserNotificationsAction(),
+    getUserPreferencesAction(),
+    getActivityAction(10),
+    isAdmin ? getAllRedemptionsAction() : getUserRedemptionsAction(),
+    isAdmin ? getDeliverySummaryAction() : Promise.resolve({ success: false, data: null }),
+    isAdmin ? getDeliveriesAction({ page: 1, pageSize: 20 }) : Promise.resolve({ success: false, data: null }),
+    isAdmin ? getDashboardMetricsAction() : Promise.resolve(null),
+  ]);
+
+  const usersRes = usersSettled.status === "fulfilled" ? usersSettled.value : { success: false, data: [] };
+  const realUsers = usersRes.success && Array.isArray(usersRes.data) ? usersRes.data : [];
+
+  const auraRes = auraSettled.status === "fulfilled" ? auraSettled.value : { success: false, data: 0 };
   const initialAuraBalance = auraRes.success && typeof auraRes.data === "number" ? auraRes.data : 0;
 
-  const historyRes = await getAuraHistoryAction();
-  const initialHistory = historyRes.success ? historyRes.data : [];
+  const historyRes = historySettled.status === "fulfilled" ? historySettled.value : { success: false, data: [] };
+  const initialHistory = historyRes.success && Array.isArray(historyRes.data) ? historyRes.data : [];
 
-  const cumulativeRes = await getCumulativeAuraAction();
+  const cumulativeRes = cumulativeSettled.status === "fulfilled" ? cumulativeSettled.value : { success: false, data: 0 };
   let initialCumulativeAura = 0;
   if (cumulativeRes.success && typeof cumulativeRes.data === "number") {
     initialCumulativeAura = cumulativeRes.data;
@@ -63,51 +104,46 @@ export default async function Home({
       .reduce((sum: number, tx: any) => sum + (Number(tx.amount) || 0), 0);
   }
 
-  const tasksRes = await getTasksAction();
-  const initialTasks = tasksRes.success ? tasksRes.data : [];
+  const leaderboardRes = leaderboardSettled.status === "fulfilled" ? leaderboardSettled.value : { success: false, data: [] };
+  const initialLeaderboard = leaderboardRes.success && Array.isArray(leaderboardRes.data) ? leaderboardRes.data : [];
 
-  const storeRes = await getStoreItemsAction();
-  const initialStoreItems = storeRes.success ? storeRes.data : [];
+  const tasksRes = tasksSettled.status === "fulfilled" ? tasksSettled.value : { success: false, data: [] };
+  const initialTasks = tasksRes.success && Array.isArray(tasksRes.data) ? tasksRes.data : [];
 
-  let initialRedemptions: any[] = [];
-  if (primaryRole === "Admin" || primaryRole === "Superadmin") {
-    const redemptionsRes = await getAllRedemptionsAction();
-    if (redemptionsRes.success && redemptionsRes.data) {
-      initialRedemptions = redemptionsRes.data;
-    }
-  } else {
-    const redemptionsRes = await getUserRedemptionsAction();
-    if (redemptionsRes.success && redemptionsRes.data) {
-      initialRedemptions = redemptionsRes.data;
-    }
-  }
+  const storeRes = storeSettled.status === "fulfilled" ? storeSettled.value : { success: false, data: [] };
+  const initialStoreItems = storeRes.success && Array.isArray(storeRes.data) ? storeRes.data : [];
 
-  const teamsRes = await getTeamsAction();
-  const initialTeams = teamsRes.success ? teamsRes.data : [];
+  const teamsRes = teamsSettled.status === "fulfilled" ? teamsSettled.value : { success: false, data: [] };
+  const initialTeams = teamsRes.success && Array.isArray(teamsRes.data) ? teamsRes.data : [];
 
-  const kudosRes = await getKudosAction();
-  const initialKudos = kudosRes.success ? kudosRes.data : [];
+  const kudosRes = kudosSettled.status === "fulfilled" ? kudosSettled.value : { success: false, data: [] };
+  const initialKudos = kudosRes.success && Array.isArray(kudosRes.data) ? kudosRes.data : [];
 
-  const notifRes = await getUserNotificationsAction();
-  const initialNotifications = notifRes.success && notifRes.data ? notifRes.data : [];
+  const notifRes = notifSettled.status === "fulfilled" ? notifSettled.value : { success: false, data: [] };
+  const initialNotifications = notifRes.success && Array.isArray(notifRes.data) ? notifRes.data : [];
 
-  const prefRes = await getUserPreferencesAction();
-  const initialPreferences = prefRes.success && prefRes.data ? prefRes.data : [];
+  const prefRes = prefSettled.status === "fulfilled" ? prefSettled.value : { success: false, data: [] };
+  const initialPreferences = prefRes.success && Array.isArray(prefRes.data) ? prefRes.data : [];
+
+  const activityRes = activitySettled.status === "fulfilled" ? activitySettled.value : { success: false, data: [] };
+  const initialActivity = activityRes.success && Array.isArray(activityRes.data) ? activityRes.data : [];
+
+  const redemptionsRes = redemptionsSettled.status === "fulfilled" ? redemptionsSettled.value : { success: false, data: [] };
+  const initialRedemptions = redemptionsRes.success && Array.isArray(redemptionsRes.data) ? redemptionsRes.data : [];
 
   let initialDeliverySummary = null;
-  let initialDeliveriesData = null;
+  if (isAdmin && deliverySummarySettled.status === "fulfilled" && deliverySummarySettled.value?.success) {
+    initialDeliverySummary = deliverySummarySettled.value.data;
+  }
 
-  if (primaryRole === "Admin" || primaryRole === "Superadmin") {
-    const [summaryRes, deliveriesRes] = await Promise.all([
-      getDeliverySummaryAction(),
-      getDeliveriesAction({ page: 1, pageSize: 20 }),
-    ]);
-    if (summaryRes.success && summaryRes.data) {
-      initialDeliverySummary = summaryRes.data;
-    }
-    if (deliveriesRes.success && deliveriesRes.data) {
-      initialDeliveriesData = deliveriesRes.data;
-    }
+  let initialDeliveriesData = null;
+  if (isAdmin && deliveriesSettled.status === "fulfilled" && deliveriesSettled.value?.success) {
+    initialDeliveriesData = deliveriesSettled.value.data;
+  }
+
+  let initialDashboardMetrics = null;
+  if (isAdmin && dashboardMetricsSettled.status === "fulfilled" && dashboardMetricsSettled.value) {
+    initialDashboardMetrics = dashboardMetricsSettled.value;
   }
 
   return (
@@ -127,8 +163,12 @@ export default async function Home({
       initialPreferences={initialPreferences}
       initialDeliverySummary={initialDeliverySummary}
       initialDeliveriesData={initialDeliveriesData}
+      initialDashboardMetrics={initialDashboardMetrics}
+      initialLeaderboard={initialLeaderboard}
+      sessionEmail={session!.email}
       initialTab={initialTab}
       sessionRoles={session?.roles || []}
+      initialActivity={initialActivity}
     />
   );
 }

@@ -91,7 +91,8 @@ async function main() {
 
   // Create Admin User
   const adminEmail = 'admin@kaiaura.com';
-  const hashedPassword = await bcrypt.hash('admin123', 10);
+  const rawAdminPassword = process.env.ADMIN_DEFAULT_PASSWORD || 'admin123';
+  const hashedPassword = await bcrypt.hash(rawAdminPassword, 10);
 
   const admin = await prisma.user.upsert({
     where: { email: adminEmail },
@@ -182,6 +183,32 @@ async function main() {
       await prisma.storeItem.create({ data: item });
     }
     console.log(`Seeded ${defaultItems.length} default store items.`);
+  }
+
+  // Seed default Kudos if none exist
+  const kudosCount = await prisma.kudos.count();
+  if (kudosCount === 0) {
+    const users = await prisma.user.findMany({ take: 5 });
+    if (users.length >= 2) {
+      const sampleNotes = [
+        'Brilliant work untangling the database migration blockers!',
+        'Thanks for jumping into the customer insight sprint on short notice.',
+        'Great presentation on our technical roadmap today.',
+        'Exceptional dedication to UI polish and user feedback.',
+      ];
+      for (let i = 0; i < sampleNotes.length; i++) {
+        const sender = users[i % users.length];
+        const receiver = users[(i + 1) % users.length];
+        await prisma.kudos.create({
+          data: {
+            senderId: sender.id,
+            receiverId: receiver.id,
+            message: sampleNotes[i],
+          },
+        });
+      }
+      console.log(`Seeded sample kudos moments.`);
+    }
   }
 }
 

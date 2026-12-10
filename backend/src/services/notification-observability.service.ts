@@ -2,7 +2,7 @@ import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
 import { NotificationQueueProducer } from './queue/notification.queue';
 import { QueueMetrics } from './queue/queue.types';
-import { ValidationError } from '../lib/errors';
+import { NotFoundError, ValidationError } from '../lib/errors';
 
 export interface DeliverySummary {
   total: number;
@@ -401,7 +401,7 @@ export class NotificationObservabilityService {
     });
 
     if (!delivery) {
-      throw new ValidationError('Delivery record not found');
+      throw new NotFoundError('Delivery record not found');
     }
 
     if (delivery.status === 'SENT') {

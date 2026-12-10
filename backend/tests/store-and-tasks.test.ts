@@ -24,7 +24,7 @@ test('TaskService rejects task creation with missing title or createdById', asyn
       });
     },
     {
-      name: 'Error',
+      name: 'ValidationError',
       message: 'Title and Creator ID are required',
     }
   );
@@ -39,7 +39,7 @@ test('TaskService rejects task creation with missing title or createdById', asyn
       });
     },
     {
-      name: 'Error',
+      name: 'ValidationError',
       message: 'Title and Creator ID are required',
     }
   );

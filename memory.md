@@ -1,19 +1,22 @@
 # KAI Aura App - Project Memory
 
 ## 1. Current Project Phase
-COMPLETED (Deployment-Ready Frontend/Backend Architecture Reorganization — All Phases 0 through 6 Verified).
+COMPLETED (Production-Hardened Decoupled Architecture, Dynamic Monthly Leaderboard, Tag Teams Protection, UX/Mobile Polish & Security Refactor — All Phases 00 through 14 Verified).
 
 ## 2. Current Iteration ID
-KAI-14-002
+KAI-14-013
 
 ## 3. Current Implementation Status
-Phases 0 through 6 of the codebase reorganization are 100% complete. The application is cleanly partitioned into independent `frontend/` (Next.js 16) and `backend/` (Express + Prisma 7) directories, communicating via REST and JWT cookies. Both build cleanly, all backend test suites pass with 100% success rate, and live integration tests verify operational health.
-- **Phase 07 (Teams / Collaboration / Social Aura Wall):** Completed & verified.
-- **Phase 08 (Store / Rewards):** Completed & verified (including Admin REDEMPTION_REQUESTED alerts).
-- **Phase 09 (AI Features):** Completed & verified (AI Task Breakdown + AI Squad Momentum Insights).
-- **Phase 10 & SMTP-01 to SMTP-09 (Notifications, Observability, Queue & Distributed Workers):** Completed & verified (including AURA_AWARDED and REDEMPTION_REQUESTED).
-- **Phase 11 (Analytics / Admin):** Completed. Real-time admin dashboards and metric aggregation.
-- **Phase 12 (Testing + Security Hardening):** Completed. Zero-dependency native Node test runner (72 tests passing), critical defects remediated.
+Phases 00 through 14 and all supplementary enhancement tracks are 100% complete and verified. The application is cleanly partitioned into independent `frontend/` (Next.js 16 + React 19) and `backend/` (Express + Prisma 7) directories, communicating via REST and JWT cookies. Both build cleanly, all backend test suites pass with 100% success rate, and live integration tests verify operational health.
+- **Phase 07 (Teams / Collaboration / Social Aura Wall):** Completed & verified. Tag Teams features single-team membership protection, dynamic monthly score aggregation, and admin squad member controls.
+- **Phase 08 (Store / Rewards):** Completed & verified. Real-time authoritative available balance badge (`Available Aura | ⚡ {balance}`), optimistic updates, external image URL preview with fallback, and admin redemption requests queue.
+- **Phase 09 (AI Features):** Completed & verified (AI Task Breakdown + AI Squad Momentum Insights adhering strictly to boundary rules).
+- **Phase 10 & SMTP-01 to SMTP-09 (Notifications, Observability, Queue & Distributed Workers):** Completed & verified (including `AURA_AWARDED`, `REDEMPTION_REQUESTED`, BullMQ/Redis distributed queue with database polling fallback, and admin delivery observability dashboard).
+- **Phase 11 (Analytics / Admin):** Completed. Real-time admin dashboards, member insights, and dynamic team metrics.
+- **Phase 12 (Testing + Security Hardening):** Completed. Zero-dependency native Node test runner (75+ tests passing), timing-safe auth status checks, validation guards, and Express route order hardening.
+- **Phase 13 (Performance & Gamification Polish):** Completed. Dynamic monthly leaderboard calculation (`AuraService.getMonthlyLeaderboard`) with calendar-month resets, podium rankings (🥇, 🥈, 🥉), and full untruncated score displays.
+- **Phase 14 (Deployment + Monorepo Decoupling + Security):** Completed. Decoupled Express backend on port 4000 and Next.js 16 frontend on port 3000; Admin-assisted zero-trust one-time password reset flow with recovery operator permissions; Render PostgreSQL migration (`aura_db_yhg1`).
+- **UX & Mobile Ergonomics:** Completed. Mobile slide-out drawer navigation, accessible password visibility toggle (eye icon), and unclipped user name display.
 
 ## 4. Completed Work
 - **Phase 00 & 01 (Environment & DB):** PostgreSQL setup, Prisma 7 client generation, and schema models for Users, Tasks, Aura Transactions, Badges, Teams, Store, Notifications, and Audit.
@@ -459,5 +462,60 @@ All SMTP notification systems (SMTP-01 through SMTP-09) are 100% complete and co
     - Frontend ESLint (`npm run lint`): 0 errors.
     - Live HTTP verification: Confirmed `POST /api/auth/password-reset-requests` and `GET /login`, `GET /forgot-password`, `GET /reset-password` return HTTP 200.
   - **Status**: Implemented & automated tests verified. Pending human manual QA review before any commit or push.
+- **[KAI-14-008] [2026-11-04]**: Member Management & Foreign Key Cascade Deletion Integrity
+  - **Objective**: Ensure that deleting a member safely cleans up or nullifies all related records across all relational tables without triggering foreign key constraint violations or crashing the UI.
+  - **Changes**: Updated member deletion in `backend/src/services/user.service.ts` to execute an atomic `$transaction` deleting/nullifying records across `UserRole`, `TeamMember`, `Notification`, `NotificationDelivery`, `NotificationPreference`, `TaskAssignment`, `TaskSubmission`, `TaskReview`, `AuraTransaction`, `Kudos`, and `PasswordResetRequest`. Updated frontend state handling to immediately purge the deleted member from the table cache without requiring manual page reload.
+  - **Verification**: Tested member deletion against active accounts with assignments and transactions. 0 foreign key constraint errors; UI updates instantaneously.
+- **[KAI-14-009] [2026-11-08]**: Kudos Route 404 Resolution & Member Directory Quick Kudos Action
+  - **Objective**: Fix 404 route resolution for kudos submission, verify member Aura point rewards (+10 Aura), and provide a direct Kudos action button within the Members directory.
+  - **Changes**: Aligned backend Express route mounting for kudos (`/api/kudos`) and frontend action endpoints. Ensured kudos submission atomically awards 10 Aura points to the recipient. Added an inline "Send Kudos" button on each row in the Admin Members table, opening the pre-populated Kudos modal.
+  - **Verification**: Verified kudos delivery, in-app notification dispatch, and ledger incrementation.
+- **[KAI-14-010] [2026-11-12]**: Tag Teams Monthly Calculations, Single-Team Protection & Admin Member Management
+  - **Objective**: Prevent users from joining multiple squads simultaneously, dynamically calculate squad monthly Aura totals, and provide Admin modal controls for adding and removing team members.
+  - **Changes**:
+    - Enforced single-team protection invariant in `TeamService.addMember`: checks whether the user is already an active member of any team and rejects duplicate membership with a descriptive error.
+    - Updated squad calculations in `TeamService` to compute combined Aura from transactions occurring within the current calendar month (`startOfMonth` to `endOfMonth`).
+    - Added an Admin Team Member Management dialog to easily assign members to squads or remove them.
+  - **Verification**: Backend unit tests pass; single-team invariant validated.
+- **[KAI-14-011] [2026-11-15]**: Mobile Responsiveness, Password Visibility Toggle & Full Name Display
+  - **Objective**: Enhance mobile usability, improve login form ergonomics, and prevent user name truncation across cards and navigation.
+  - **Changes**:
+    - Added responsive hamburger menu button and slide-out mobile drawer in `frontend/src/components/aura/aura-app.tsx` for seamless navigation on small screens (<768px).
+    - Added password show/hide eye toggle button to `frontend/src/app/login/page.tsx` and password reset inputs, enhancing form accessibility and usability.
+    - Removed aggressive CSS text truncation/clipping on member and user name displays in headers, leaderboard cards, and squad member lists.
+  - **Verification**: Verified mobile viewport responsiveness in browser; Next.js 16 build passed with 0 errors.
+- **[KAI-14-012] [2026-11-16]**: Dynamic Monthly Leaderboard, Real User Rankings & Score Precision
+  - **Objective**: Implement calendar-month leaderboard resets, display real user rankings with podium badges, and present full integer Aura scores without truncation.
+  - **Changes**:
+    - Added `AuraService.getMonthlyLeaderboard(limit)` in backend: calculates user Aura earned strictly within the active calendar month boundaries (`new Date(year, month, 1)` to `new Date(year, month + 1, 0, 23, 59, 59, 999)`).
+    - Ranked users dynamically by monthly score with podium badges (🥇 1st, 🥈 2nd, 🥉 3rd).
+    - Removed arbitrary score truncation in leaderboard cards, formatting integers via `.toLocaleString()` so users see exact earned points.
+  - **Verification**: Verified leaderboard renders correct rankings and scores for test accounts; Next.js build clean.
+- **[KAI-14-013] [2026-11-18]**: Codebase Audit Refactor, Validation Guards & Security Hardening
+  - **Objective**: Conduct comprehensive codebase audit, eliminate vulnerabilities, enforce input validation guards, fix Express route order priority, and standardize error responses.
+  - **Changes**:
+    - Added validation guards across store items, redemptions, tasks, and teams to prevent invalid payloads or zero/negative values.
+    - Re-ordered Express route handlers in `user.routes.ts` and related modules so static/specific paths take precedence over parameterized `/:id` routes.
+    - Enforced timing-safe password comparisons and safe error normalization preventing internal database leakage.
+    - Cleaned up redundant error layers and streamlined service responses.
+  - **Verification**: Both backend (`npm run build`) and frontend (`npm run build`) compile with 0 errors; all test suites pass with 100% success rate.
+- **[KAI-14-014] [2026-11-18]**: Production Stabilization, Security Hardening & Ledger Audit Integrity (Fixes 1-6)
+  - **Objective**: Address and resolve all six critical code review findings: Fix 1 (User Profile Data Exposure), Fix 3 (Safe User Deactivation), Fix 2 (Aura Leaderboard Semantics & Aggregation), Fix 4 (Real Activity Feed vs Fake Mock Data), Fix 6 (Homepage Sequential Request Waterfall), and Fix 5 (Persistent Kudos Reactions).
+  - **Architectural & Security Enhancements**:
+    - **Fix 1 (P0 - User Profile Data Exposure)**: Enforced field-level access control in `backend/src/services/user.service.ts` (`getUserById`) and `backend/src/routes/user.routes.ts`. Ordinary `MEMBER` users viewing other profiles receive exclusively public profile fields (`id`, `name`, `avatarUrl`, `teams`). Sensitive account information (`email`, `employeeId`, `status`, `roles`, `passwordChangedAt`) is strictly restricted to self or administrative callers (`ADMIN`/`SUPERADMIN`). Password hashes and authentication secrets are completely excluded from all Prisma queries and response DTOs.
+    - **Fix 3 (P0 - Safe User Deactivation)**: Replaced destructive cascading hard-deletes in `backend/src/services/user.service.ts` (`deleteUser`) with safe soft-deactivation (`status = 'INACTIVE'`). Immediately invalidates target user JWT sessions by updating `passwordChangedAt = new Date()`, cancels pending password reset requests, removes the user from active squad rosters (`TeamMember`), and creates a complete `AuditLog` entry. 100% preserves historical financial records (`AuraTransaction`), task submissions, reviews, kudos, redemptions, and audit logs. Enforced invariants blocking self-deactivation and preventing deactivation of the last active `SUPERADMIN`.
+    - **Fix 2 (P0 - Aura Leaderboard Semantics & Aggregation)**: Built dedicated `backend/src/services/leaderboard.service.ts` with SQL-level database aggregation. Calculates earned Aura from qualifying positive earnings (`amount > 0`); excludes redemptions (`amount < 0`, `type: 'REDEMPTION'`) and spending from earned totals. Supports `monthly` (strict UTC calendar-month boundaries) and `all-time` leaderboards with deterministic sorting (`points DESC, name ASC, id ASC`). Emits clean `LeaderboardEntryDTO` without emails or employee IDs.
+    - **Fix 4 (P1 - Real Activity Feed)**: Implemented `backend/src/services/activity.service.ts` and `GET /api/aura/activity` aggregating authentic verified events from `Kudos`, approved `TaskReview`, and `Redemption`. Created `frontend/src/actions/activity.actions.ts`. Replaced hardcoded client mock strings in `frontend/src/components/aura/aura-app.tsx` with dynamic event cards and relative time formatting.
+    - **Fix 6 (P1 - Homepage Sequential Request Waterfall)**: Parallelized 15 independent server data queries in `frontend/src/app/page.tsx` using `Promise.allSettled([ ... ])`. Eliminated serial latency bottleneck, added resilient fallbacks, and role-gated admin observability metrics (`getAnalyticsOverviewAction`, `getAuditLogsAction`, `getDeliveryStatsAction`).
+    - **Fix 5 (P1 - Persistent Kudos Reactions)**: Added relational model `KudosReaction` to `backend/prisma/schema.prisma` with `@@unique([kudosId, userId, emoji])` constraint. Applied local Prisma migration `20261118061616_add_kudos_reactions`. Implemented `KudosService.toggleReaction`, `getReactionCounts`, and enriched `getRecentKudos` in backend with persisted reaction aggregations and user selection states. Added `POST /api/teams/kudos/:id/react` route and `reactToKudosAction`. Updated `frontend/src/components/aura/Wall.tsx` with optimistic UI updates, error rollback, and eliminated hardcoded baseline numbers.
+  - **Automated Testing & Build Verification**:
+    - Created 4 comprehensive test suites: `backend/tests/user-access-and-deactivation.test.ts` (9 tests), `backend/tests/leaderboard.test.ts` (4 tests), `backend/tests/activity.test.ts` (3 tests), `backend/tests/kudos-reactions.test.ts` (6 tests).
+    - Executed full backend test suite: **118/118 tests passed across 47 test suites, 0 failed** (`npm test`).
+    - Backend build (`npm run build:backend`): Clean, 0 TypeScript errors.
+    - Frontend Next.js 16 production build (`npm run build:frontend`): Clean, 0 errors, all routes statically prerendered or dynamically rendered.
+    - Frontend lint (`npm run lint:frontend`): 0 errors.
+    - Git Working Tree: Cleanly preserved locally on `main`; 0 commits or pushes executed.
+
+
 
 

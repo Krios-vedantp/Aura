@@ -19,7 +19,7 @@ test('AiService rejects empty or whitespace-only objective', async () => {
       await AiService.breakdownTask('');
     },
     {
-      name: 'Error',
+      name: 'ValidationError',
       message: 'Objective text is required to generate task breakdown',
     }
   );
@@ -29,7 +29,7 @@ test('AiService rejects empty or whitespace-only objective', async () => {
       await AiService.breakdownTask('   ');
     },
     {
-      name: 'Error',
+      name: 'ValidationError',
       message: 'Objective text is required to generate task breakdown',
     }
   );

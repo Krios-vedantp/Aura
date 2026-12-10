@@ -57,28 +57,13 @@ export const DEFAULT_STORE_ITEMS = [
 
 export class StoreService {
   /**
-   * Fetches all active store items. Seeds defaults if table is empty.
+   * Fetches all active store items.
    */
   static async getStoreItems() {
-    let items = await prisma.storeItem.findMany({
+    return await prisma.storeItem.findMany({
       where: { status: 'ACTIVE' },
       orderBy: { createdAt: 'asc' },
     });
-
-    if (items.length === 0) {
-      // Auto-seed default store inventory
-      for (const item of DEFAULT_STORE_ITEMS) {
-        await prisma.storeItem.create({
-          data: item,
-        });
-      }
-      items = await prisma.storeItem.findMany({
-        where: { status: 'ACTIVE' },
-        orderBy: { createdAt: 'asc' },
-      });
-    }
-
-    return items;
   }
 
   /**

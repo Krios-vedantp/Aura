@@ -10,6 +10,7 @@ export const SUPPORTED_NOTIFICATION_TYPES = [
   'KUDOS_RECEIVED',
   'STREAK_REMINDER',
   'ADMIN_REVIEW_DIGEST',
+  'PASSWORD_RESET_REQUESTED',
 ] as const;
 
 export type SupportedNotificationType = typeof SUPPORTED_NOTIFICATION_TYPES[number];
@@ -73,8 +74,8 @@ export class NotificationPreferenceService {
         inAppEnabled: data.inAppEnabled ?? true,
       },
       update: {
-        emailEnabled: data.emailEnabled,
-        inAppEnabled: data.inAppEnabled,
+        ...(data.emailEnabled !== undefined && { emailEnabled: data.emailEnabled }),
+        ...(data.inAppEnabled !== undefined && { inAppEnabled: data.inAppEnabled }),
       },
     });
   }

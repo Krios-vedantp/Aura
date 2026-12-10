@@ -9,7 +9,7 @@ export const userRouter = Router();
  * GET /api/users
  * Returns all users. Requires ADMIN or SUPERADMIN.
  */
-userRouter.get('/', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, res: Response): Promise<void> => {
+userRouter.get('/', requireAuth, async (_req: Request, res: Response): Promise<void> => {
   try {
     const users = await UserService.getUsers();
     res.json({ success: true, data: users });
@@ -21,11 +21,21 @@ userRouter.get('/', requireRole('ADMIN', 'SUPERADMIN'), async (_req: Request, re
 
 /**
  * GET /api/users/:id
- * Returns a user by ID. Requires auth.
+ * Returns a user profile by ID.
+ * Field-level access control:
+ * - Ordinary members viewing other users receive only public profile fields (id, name, avatarUrl, teams).
+ * - Self or ADMIN/SUPERADMIN receive full account metadata.
+ * - Password hashes and authentication secrets are never exposed.
  */
 userRouter.get('/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const user = await UserService.getUserById(req.params.id as string);
+    const targetId = req.params.id;
+    if (!targetId || typeof targetId !== 'string' || targetId.trim() === '') {
+      res.status(400).json({ success: false, error: 'User ID is required', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const session = req.session!;
+    const user = await UserService.getUserById(targetId.trim(), session.userId, session.roles || []);
     res.json({ success: true, data: user });
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
@@ -54,6 +64,32 @@ userRouter.post('/', requireRole('ADMIN', 'SUPERADMIN'), async (req: Request, re
 
     const user = await UserService.createUser({ email, name, employeeId, roleName, teamId });
     res.status(201).json({ success: true, data: user });
+  } catch (error) {
+    const { statusCode, ...body } = handleError(error) as any;
+    res.status(statusCode ?? 500).json({ success: false, ...body });
+  }
+});
+
+/**
+ * DELETE /api/users/:id
+ * Safely deactivates a user account (soft-delete), preserving all historical ledger records,
+ * tasks, and audit logs while immediately revoking sessions and blocking login.
+ * Requires ADMIN or SUPERADMIN.
+ */
+userRouter.delete('/:id', requireRole('ADMIN', 'SUPERADMIN'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const targetId = req.params.id;
+    if (!targetId || typeof targetId !== 'string' || targetId.trim() === '') {
+      res.status(400).json({ success: false, error: 'User ID is required', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const session = req.session!;
+    const result = await UserService.deleteUser(
+      targetId.trim(),
+      session.roles || [],
+      session.userId
+    );
+    res.json(result);
   } catch (error) {
     const { statusCode, ...body } = handleError(error) as any;
     res.status(statusCode ?? 500).json({ success: false, ...body });

@@ -1,13 +1,16 @@
 import { prisma } from '../lib/prisma';
-import { ValidationError } from '../lib/errors';
+import { ValidationError, NotFoundError } from '../lib/errors';
 import { AuraService } from './aura.service';
 import { NotificationService } from './notification.service';
 
+export const ALLOWED_KUDOS_EMOJIS = ['🔥', '🚀', '❤️', '👏'] as const;
+export type KudosEmoji = (typeof ALLOWED_KUDOS_EMOJIS)[number];
+
 export class KudosService {
   /**
-   * Sends peer Kudos and awards a small Aura bonus (+10) to the receiver.
+   * Sends peer Kudos and awards an Aura bonus to the receiver.
    */
-  static async sendKudos(data: { senderId: string; receiverId: string; message: string }) {
+  static async sendKudos(data: { senderId: string; receiverId: string; message: string; amount?: number }) {
     if (!data.senderId || !data.receiverId || !data.message?.trim()) {
       throw new ValidationError('Sender, recipient, and a message are required');
     }
@@ -15,6 +18,10 @@ export class KudosService {
     if (data.senderId === data.receiverId) {
       throw new ValidationError('You cannot send Kudos to yourself');
     }
+
+    const auraAmount = typeof data.amount === 'number' && Number.isFinite(data.amount) && data.amount > 0
+      ? Math.min(Math.floor(data.amount), 1000)
+      : 10;
 
     const result = await prisma.$transaction(async (tx) => {
       // 1. Create Kudos record
@@ -30,12 +37,12 @@ export class KudosService {
         }
       });
 
-      // 2. Award 10 Aura to the receiver as social recognition
+      // 2. Award Aura to the receiver as social recognition
       await tx.auraTransaction.create({
         data: {
           userId: data.receiverId,
           type: 'KUDOS',
-          amount: 10,
+          amount: auraAmount,
           description: `Received Kudos: "${data.message.slice(0, 40)}"`,
           sourceType: 'SOCIAL',
           sourceId: kudos.id,
@@ -51,8 +58,8 @@ export class KudosService {
         userId: data.receiverId,
         type: 'KUDOS_RECEIVED',
         title: 'Kudos Received! 🌟',
-        message: `${result.sender?.name || 'A teammate'} recognized you on the Aura Wall: "${data.message.trim().slice(0, 75)}" (+10 Aura)`,
-        metadata: { kudosId: result.id, senderId: data.senderId },
+        message: `${result.sender?.name || 'A teammate'} recognized you on the Aura Wall: "${data.message.trim().slice(0, 75)}" (+${auraAmount} Aura)`,
+        metadata: { kudosId: result.id, senderId: data.senderId, amount: auraAmount },
       });
     } catch (e) {
       console.error('Non-blocking notification error:', e);
@@ -62,52 +69,134 @@ export class KudosService {
   }
 
   /**
-   * Retrieves recent Kudos moments for the Aura Wall.
-   * Auto-seeds initial moments if the table is empty.
+   * Toggles a reaction (emoji) for a Kudos post by a user.
+   * If already reacted with this emoji, removes it.
+   * If not reacted, creates it.
+   * Returns updated reaction counts and user's selected reactions for the post.
    */
-  static async getRecentKudos(limit = 20) {
-    let items = await prisma.kudos.findMany({
+  static async toggleReaction(kudosId: string, userId: string, emoji: string) {
+    if (!kudosId || !userId || !emoji) {
+      throw new ValidationError('Kudos ID, User ID, and emoji are required');
+    }
+
+    if (!ALLOWED_KUDOS_EMOJIS.includes(emoji as KudosEmoji)) {
+      throw new ValidationError(`Invalid reaction emoji. Supported: ${ALLOWED_KUDOS_EMOJIS.join(', ')}`);
+    }
+
+    const kudos = await prisma.kudos.findUnique({
+      where: { id: kudosId },
+      select: { id: true },
+    });
+
+    if (!kudos) {
+      throw new NotFoundError('Kudos post not found');
+    }
+
+    const existing = await prisma.kudosReaction.findUnique({
+      where: {
+        kudosId_userId_emoji: {
+          kudosId,
+          userId,
+          emoji,
+        },
+      },
+    });
+
+    let reacted: boolean;
+    if (existing) {
+      await prisma.kudosReaction.delete({
+        where: { id: existing.id },
+      });
+      reacted = false;
+    } else {
+      await prisma.kudosReaction.create({
+        data: {
+          kudosId,
+          userId,
+          emoji,
+        },
+      });
+      reacted = true;
+    }
+
+    const counts = await this.getReactionCounts(kudosId);
+    const userReactions = await this.getUserReactions(kudosId, userId);
+
+    return {
+      kudosId,
+      emoji,
+      reacted,
+      counts,
+      userReactions,
+    };
+  }
+
+  /**
+   * Retrieves aggregated reaction counts for a Kudos post.
+   */
+  static async getReactionCounts(kudosId: string): Promise<Record<string, number>> {
+    const grouped = await prisma.kudosReaction.groupBy({
+      by: ['emoji'],
+      where: { kudosId },
+      _count: { emoji: true },
+    });
+
+    const counts: Record<string, number> = {};
+    for (const item of grouped) {
+      counts[item.emoji] = item._count.emoji;
+    }
+    return counts;
+  }
+
+  /**
+   * Retrieves reaction emojis selected by a specific user for a Kudos post.
+   */
+  static async getUserReactions(kudosId: string, userId: string): Promise<string[]> {
+    const reactions = await prisma.kudosReaction.findMany({
+      where: { kudosId, userId },
+      select: { emoji: true },
+    });
+    return reactions.map((r) => r.emoji);
+  }
+
+  /**
+   * Retrieves recent Kudos moments for the Aura Wall with persisted reactions
+   * and the calling user's active reactions.
+   */
+  static async getRecentKudos(limit = 20, currentUserId?: string) {
+    const kudosList = await prisma.kudos.findMany({
       include: {
         sender: { select: { id: true, name: true, email: true } },
         receiver: { select: { id: true, name: true, email: true } },
+        reactions: {
+          select: {
+            emoji: true,
+            userId: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
 
-    if (items.length === 0) {
-      const users = await prisma.user.findMany({ take: 5 });
-      if (users.length >= 2) {
-        const sampleNotes = [
-          'Brilliant work untangling the database migration blockers!',
-          'Thanks for jumping into the customer insight sprint on short notice.',
-          'Great presentation on our technical roadmap today.',
-          'Exceptional dedication to UI polish and user feedback.',
-        ];
+    return kudosList.map((k) => {
+      const counts: Record<string, number> = {};
+      const userReactions: string[] = [];
 
-        for (let i = 0; i < sampleNotes.length; i++) {
-          const sender = users[i % users.length];
-          const receiver = users[(i + 1) % users.length];
-          await prisma.kudos.create({
-            data: {
-              senderId: sender.id,
-              receiverId: receiver.id,
-              message: sampleNotes[i],
-            }
-          });
+      for (const r of k.reactions) {
+        counts[r.emoji] = (counts[r.emoji] || 0) + 1;
+        if (currentUserId && r.userId === currentUserId) {
+          userReactions.push(r.emoji);
         }
-
-        items = await prisma.kudos.findMany({
-          include: {
-            sender: { select: { id: true, name: true, email: true } },
-            receiver: { select: { id: true, name: true, email: true } },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: limit,
-        });
       }
-    }
 
-    return items;
+      const { reactions: _rawReactions, ...rest } = k;
+      return {
+        ...rest,
+        reactions: counts,
+        userReactions,
+      };
+    });
   }
 }
+

@@ -54,7 +54,22 @@ interface RecoveryRequest {
   } | null;
 }
 
-export function RecoveryQueuePage() {
+interface RecoveryQueuePageProps {
+  notify?: (msg: string) => void;
+}
+
+export function RecoveryQueuePage({ notify }: RecoveryQueuePageProps = {}) {
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const showNotification = (msg: string) => {
+    if (notify) {
+      notify(msg);
+    } else {
+      setFeedback(msg);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
   const [requests, setRequests] = useState<RecoveryRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -110,12 +125,13 @@ export function RecoveryQueuePage() {
       if (res.success) {
         setVerifyingId(null);
         setVerificationNotes("");
+        showNotification("Identity verified successfully");
         await loadRequests();
       } else {
-        alert((res as any)?.error || "Verification failed");
+        showNotification((res as any)?.error || "Verification failed");
       }
     } catch (err: any) {
-      alert(err.message || "Failed to verify identity");
+      showNotification(err.message || "Failed to verify identity");
     } finally {
       setActionLoading(false);
     }
@@ -134,12 +150,13 @@ export function RecoveryQueuePage() {
           expiresAt: res.data.expiresAt,
           targetUser: res.data.targetUser,
         });
+        showNotification("Reset link issued successfully");
         await loadRequests();
       } else {
-        alert((res as any)?.error || "Failed to issue reset link");
+        showNotification((res as any)?.error || "Failed to issue reset link");
       }
     } catch (err: any) {
-      alert(err.message || "Failed to issue reset link");
+      showNotification(err.message || "Failed to issue reset link");
     } finally {
       setActionLoading(false);
     }
@@ -153,12 +170,13 @@ export function RecoveryQueuePage() {
       if (res.success) {
         setCancellingId(null);
         setCancellationReason("");
+        showNotification("Recovery request cancelled");
         await loadRequests();
       } else {
-        alert((res as any)?.error || "Cancellation failed");
+        showNotification((res as any)?.error || "Cancellation failed");
       }
     } catch (err: any) {
-      alert(err.message || "Failed to cancel request");
+      showNotification(err.message || "Failed to cancel request");
     } finally {
       setActionLoading(false);
     }

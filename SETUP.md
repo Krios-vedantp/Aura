@@ -1,105 +1,144 @@
-# KAI Aura App - Setup & Requirements Guide
+# KAI Aura App - Setup & Development Guide
 
-This document outlines the technical requirements and setup instructions for the KAI Aura App up to Phase 05.
-
-## 1. Prerequisites (Requirements)
-To run this project locally, ensure you have the following installed:
-- **Node.js**: v20.x or higher
-- **npm**: v10.x or higher (comes with Node)
-- **PostgreSQL**: v14.x or higher (A running local or remote Postgres instance)
-- **TypeScript**: v5.x
-
-### Core Tech Stack:
-- **Framework:** Next.js 16 (App Router)
-- **Language:** TypeScript
-- **Styling:** Tailwind CSS v4, Lucide React (Icons), Radix UI
-- **Database ORM:** Prisma 7 (with `@prisma/adapter-pg` driver adapter)
-- **Database:** PostgreSQL
-- **Authentication:** Custom JWT via `jose` and `bcryptjs`
+This guide covers local environment setup, configuration, database migrations, and running the decoupled KAI Aura platform.
 
 ---
 
-## 2. Environment Variables
+## 1. Prerequisites
+- **Node.js**: v20.x or v22.x LTS
+- **npm**: v10.x or higher
+- **PostgreSQL**: v14.x or higher (local or managed cloud instance such as Render PostgreSQL)
 
-Create a `.env` file in the root directory and configure the following variables:
+---
 
+## 2. Architecture Overview
+KAI Aura is structured as an independently deployable decoupled monorepo:
+- **`backend/`**: Express + TypeScript REST API on port `4000` with Prisma 7 ORM, JWT authentication, and BullMQ/Redis background delivery workers.
+- **`frontend/`**: Next.js 16 (App Router) + React 19 + Tailwind CSS application on port `3000`.
+
+---
+
+## 3. Environment Configuration
+
+### Backend (`backend/.env`)
+Create `backend/.env` (or copy from `backend/.env.example`):
 ```env
-# The connection string to your PostgreSQL database.
-# Adjust the username, password, port (5432), and database name as needed.
-DATABASE_URL="postgresql://postgres:password@localhost:5432/aura_db?schema=public"
+PORT=4000
+FRONTEND_URL=http://localhost:3000
+DATABASE_URL="postgresql://postgres:password@localhost:5432/kai_aura_dev?schema=public"
+JWT_SECRET="your-super-secret-jwt-key-min-32-chars-long"
 
-# The secret key used to sign and verify JWT authentication cookies.
-JWT_SECRET="your-super-secret-jwt-key"
+# Email / SMTP Configuration
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-email@example.com
+SMTP_PASS=your-app-password
+SMTP_FROM="KAI Aura <noreply@kaiaura.com>"
+
+# Optional Redis Queue (BullMQ fallback to DB polling if omitted)
+REDIS_URL="redis://localhost:6379"
+QUEUE_ENABLED=false
+```
+
+### Frontend (`frontend/.env.local`)
+Create `frontend/.env.local`:
+```env
+NEXT_PUBLIC_API_URL=http://localhost:4000
+API_URL=http://localhost:4000
 ```
 
 ---
 
-## 3. Installation
+## 4. Database Setup & Migrations
 
-1. **Install NPM Dependencies:**
-   Open your terminal in the project root and run:
+Navigate to the `backend/` directory:
+```bash
+cd backend
+```
+
+1. **Install Dependencies:**
    ```bash
    npm install
    ```
 
-2. **Initialize Prisma (Database Sync):**
-   Push the Prisma schema to your PostgreSQL database to create the necessary tables.
-   ```bash
-   npx prisma db push
-   ```
-
-3. **Generate Prisma Client:**
-   Generate the strongly-typed Prisma client for your application.
+2. **Generate Prisma Client:**
    ```bash
    npx prisma generate
    ```
 
-4. **Seed the Database:**
-   Run the seed script to populate the initial Roles, Batches, and the System Admin user.
+3. **Deploy Migrations:**
    ```bash
-   npm run seed
+   npx prisma migrate deploy
    ```
-   *(Note: The seed script securely initializes the database using the Prisma Pg Driver Adapter configured in `prisma7.config.ts`).*
+
+4. **Seed Database:**
+   ```bash
+   npm run db:seed
+   ```
+   *(Seeds standard roles: `SUPERADMIN`, `ADMIN`, `MEMBER`, `RECOVERY_OPERATOR`, initial squads, store catalog, and test accounts)*.
+
+5. **(Optional) Database Browser:**
+   ```bash
+   npx prisma studio
+   ```
 
 ---
 
-## 4. Running the Independent Services (Decoupled Architecture)
+## 5. Running the Application Locally
 
-The codebase is organized into independently deployable `frontend/` and `backend/` applications:
+Because the backend and frontend are independent services, both must be running:
 
-### A. Running the Backend API Server
+### Terminal 1: Backend API (Port 4000)
+From the project root:
 ```bash
-cd backend
-npm run dev
+npm run backend
+# or: npm run dev:backend
 ```
-- **API URL:** `http://localhost:4000`
-- **Health Check:** `http://localhost:4000/api/health`
-- **Background Delivery Worker (BullMQ / DB Polling):**
-  ```bash
-  npm run worker
-  ```
+*Health Check: Open [http://localhost:4000/api/health](http://localhost:4000/api/health) to confirm `{"status":"ok"}`.*
 
-### B. Running the Frontend Application
+### Terminal 2: Frontend Web App (Port 3000)
+From the project root:
 ```bash
-cd frontend
-npm run dev
+npm run frontend
+# or: npm run dev:frontend
 ```
-- **Web App URL:** `http://localhost:3000`
-- Configured to route API requests to the backend via `API_URL` and `NEXT_PUBLIC_API_URL` environment variables.
+*Open [http://localhost:3000](http://localhost:3000) in your browser to view the application.*
 
-### Logging In
-After running the database seed, log in using the seed accounts:
-- **Admin:** `admin@kaiaura.com` / `admin123`
-- **Member:** `member@kaiaura.com` / `member123`
+### Terminal 3 (Optional): Background Delivery Worker
+To run the background email delivery worker:
+```bash
+npm run dev:worker
+```
 
 ---
 
-## 5. Current Features (All Phases Complete)
-- **Decoupled Architecture:** Standalone Express backend (`backend/`) and Next.js frontend (`frontend/`).
-- **Authentication:** Edge & Express cookie-protected routes using JWT with Jose.
-- **RBAC:** Member, Admin, and Superadmin roles with scoped permissions.
-- **Aura Ledger & Social:** Real-time point transactions, weekly leaderboard, squads, and peer kudos.
-- **Tasks & Reviews:** Admin task creation, assignment, member submission, and review approvals.
-- **Store & Redemptions:** Rewards catalog with image support, atomic checkouts, and admin fulfillment queue.
-- **Notifications & Observability:** Real-time in-app bell, email dispatch, BullMQ queue, retry engine, and delivery observability dashboard.
-- **AI Integration:** Automated task breakdown and squad momentum insights.
+## 6. Default Test Accounts
+
+After running `npm run db:seed`, the following accounts are available for testing:
+
+| Role | Email | Password | Primary Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Superadmin** | `superadmin@kaiaura.com` | `superadmin123` | Full system access, Discretionary Aura awards, Settings |
+| **Admin** | `admin@kaiaura.com` | `admin123` | Task management, Team management, Store fulfillment, Analytics |
+| **Recovery Operator** | `recovery@kaiaura.com` | `recovery123` | Recovery Queue, One-time password reset issuance |
+| **Member** | `member@kaiaura.com` | `member123` | Tasks, Store redemption, Kudos wall, Squads, Leaderboards |
+
+---
+
+## 7. Running Tests & Quality Verification
+
+Run full test suite from project root:
+```bash
+npm test
+```
+
+Run frontend linting:
+```bash
+npm run lint
+```
+
+Build both tiers for production verification:
+```bash
+npm run build:backend
+npm run build:frontend
+```
