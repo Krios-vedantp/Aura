@@ -1170,15 +1170,17 @@ function Metric({
   value: string;
   icon: LucideIcon;
 }) {
-  return (
-    <Card className="p-5">
-      <div className="flex justify-between text-sm text-zinc-500">
+    return (
+    <Card className="group cursor-pointer p-5 transition-all duration-300 ease-out hover:-translate-y-1 hover:border-orange-300 hover:bg-orange-50/40 hover:shadow-md">
+      <div className="flex justify-between text-sm text-zinc-500 transition-colors duration-300 group-hover:text-zinc-700">
         {label}
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-orange-50 text-orange-600">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-orange-50 text-orange-600 transition-all duration-300 group-hover:scale-110 group-hover:bg-orange-600 group-hover:text-white">
           <I className="h-4 w-4" />
         </span>
       </div>
-      <b className="mt-5 block text-2xl">{value}</b>
+      <b className="mt-5 block text-2xl text-zinc-900 transition-colors duration-300 group-hover:text-orange-700">
+        {value}
+      </b>
     </Card>
   );
 }
